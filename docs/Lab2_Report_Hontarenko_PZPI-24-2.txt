@@ -1,0 +1,523 @@
+МІНІСТЕРСТВО ОСВІТИ І НАУКИ УКРАЇНИ
+ХАРКІВСЬКИЙ НАЦІОНАЛЬНИЙ УНІВЕРСИТЕТ РАДІОЕЛЕКТРОНІКИ
+Факультет комп’ютерних наук
+Кафедра програмної інженерії
+ЗВІТ
+з лабораторної роботи № 2
+з дисципліни: «Аналіз та рефакторінг коду»
+на тему: «Розробка бази даних для серверної частини системи та прикладного програмного інтерфейсу (API)»
+Харків 2026
+1 МЕТА РОБОТИ ТА ЗАВДАННЯ
+1.1 Мета лабораторної роботи
+Метою лабораторної роботи № 2 є ознайомлення з повним циклом проєктування та програмної реалізації серверної частини програмної системи DexMimic (роботизована тренувальна рука з керуванням від сенсорної рукавички та журналюванням демонстрацій), зокрема проєктуванням реляційно-часової бази даних, створенням діаграм UML та ER, реалізацією ORM-шару доступу до даних, розробкою RESTful API зі специфікацією OpenAPI 3.1 та автоматизованим інтеграційним тестуванням взаємодії API з БД.
+1.2 Завдання та вихідні вимоги Vision & Scope
+Згідно з Vision & Scope DexMimic v1.1 та схемою 6-DoF рукавички необхідно виконати:
+— сформулювати архітектуру серверної частини з дотриманням межі безпеки BR-C-01 (заборона хмарного керування сервами у реальному часі);
+— створити UML-діаграму прецедентів, ER-діаграму та фізичну схему БД у форматі draw.io;
+— спроєктувати БД у 1NF–3NF (PostgreSQL 16 + TimescaleDB) для апаратних паспортів, калібрувань (MF-2), 6-DoF телеметрії (BR-F-01), подій безпеки, моделей (MF-8) і резюме (MF-10);
+— реалізувати асинхронний ORM-шар (SQLAlchemy 2.0 + Alembic) із CRUD та пакетним записом;
+— розробити REST API (FastAPI + JWT/Argon2 RBAC), специфікацію OpenAPI 3.1 та автоматизовані інтеграційні тести API з реальною БД TimescaleDB у Docker Compose.
+2 АРХІТЕКТУРА СЕРВЕРНОЇ ЧАСТИНИ ТА МОДЕЛІ СИСТЕМИ
+2.1 Вибір технологічного стеку та межа безпеки BR-C-01
+Ключовим архітектурним обмеженням DexMimic (правило BR-C-01, розділи 3.3 та 4.3 Vision & Scope) є повна ізоляція контуру реального часу від серверної частини: опитування шести гнучких сенсорів Spectra Symbol FS-L-055-253-MP на контролері Seeed XIAO ESP32C3, локальний інференс моделі та захист сервоприводів на контролері Waveshare ESP32-S3 виконуються автономно без підключення до мережі Інтернет. Серверна частина відповідає за асинхронне архівування демонстрацій, аналіз дрейфу калібрувань, обчислення похибок відтворення, життєвий цикл моделей трансляції та опціональні текстові резюме. Обґрунтування обраного стеку наведено в таблиці 2.1.
+Таблиця 2.1 — Обґрунтування технологічного стеку серверної частини DexMimic
+2.2 Чотиришарова архітектура та розширюваність для наступних робіт
+Код серверної частини в каталозі backend/app організовано за чотиришаровою архітектурою: маршрутизатори REST API (app/api/v1/) і схеми DTO (app/schemas/) відокремлено від сервісного шару (app/services/), репозиторіїв ORM (app/repositories/) та декларативних моделей таблиць (app/models/). Для плавного переходу до лабораторної роботи № 3 (бізнес-логіка ML-навчання й адміністрування) та лабораторної роботи № 4 (IoT-клієнт із локальним інференсом) у модулі app/services/adapters.py визначено контракти ModelTrainerProtocol та EpisodeSummarizerProtocol. У межах поточної роботи вони представлені детермінованими офлайн-адаптерами, які тестуються без зовнішніх API-ключів, а в наступній роботі замінюються на реальний тренувальний модуль (ONNX) і LLM-клієнт без зміни структури БД чи REST-маршрутів.
+2.3 UML-діаграма прецедентів серверної частини
+Взаємодію трьох груп користувачів (оператор рукавички, дослідник/ML-інженер, системний мейнтейнер) та двох зовнішніх системних акторів (локальний edge-рантайм і зовнішній LLM-сервіс) із сервером відображено на UML-діаграмі прецедентів (рисунок 2.1; редагований вихідний файл — diagrams/use_case.drawio). Діаграма фіксує 14 прецедентів (UC-01..UC-14), відношення «include» для обов’язкового обчислення похибок відтворення та відношення «extend» для автоматичного виключення сесій за правилом BR-I-01 і генерації текстових резюме (MF-10).
+Рисунок 2.1 — UML-діаграма прецедентів серверної частини системи DexMimic
+3 ПРОЄКТУВАННЯ БАЗИ ДАНИХ ТА НОРМАЛІЗАЦІЯ
+3.1 ER-діаграма та відображення апаратної архітектури рукавички
+Концептуальна модель даних (рисунок 3.1; вихідний файл — diagrams/er_diagram.drawio) охоплює 13 сутностей, які точно моделюють як доменні вимоги VNS, так і фізичну електричну схему 6-DoF сенсорної рукавички. Замість поліморфної таблиці пристроїв із порожніми полями сутності glove_devices (контролер Seeed XIAO ESP32C3, дільники напруги 22 кОм ±1%, підсилення ADS1115 GAIN_ONE ±4,096 В, пороги обриву 3,15 В і замикання 0,20 В) та hand_devices (Waveshare ESP32-S3, сервоприводи Feetech/Dynamixel, метадані лімітів кута, швидкості й струму контакту) розділено для типобезпечних зовнішніх ключів.
+Рисунок 3.1 — ER-діаграма бази даних системи DexMimic
+У таблиці-довіднику dof_channels зафіксовано точну відповідність анатомічних ступенів вільності фізичним I2C-адресам і входам двох 16-бітних АЦП Adafruit ADS1115 (таблиця 3.1). Унікальне обмеження UNIQUE(adc_i2c_address, adc_pin) унеможливлює апаратні колізії, а два резервні канали (A3 на 0x48 і 0x49 із прапором is_active = FALSE) забезпечують розширення до 8 каналів у другому релізі без міграції БД.
+Таблиця 3.1 — Апаратне відображення каналів dof_channels на входи ADS1115
+3.2 Нормалізація схеми даних (1NF, 2NF, 3NF) та фізична структура БД
+Спроєктована схема бази даних задовольняє вимоги першої, другої та третьої нормальних форм без використання масивів чи неструктурованих полів JSONB:
+— 1NF (атомарність і відсутність повторюваних груп): замість колонок виду ch1_adc..ch6_adc поканальні параметри калібрувань винесено в calibration_channel_params, а потоки телеметрії — у гіпертаблицю telemetry_samples з атомарними скалярними значеннями;
+— 2NF (усунення часткових залежностей): в обох таблицях зі складеними первинними ключами — calibration_channel_params(calibration_id, channel_id) та telemetry_samples(recorded_at, session_id, channel_id) — кожний неключовий атрибут функціонально залежить від усього складеного ключа. Події рівня сесії (втрата зв’язку, інтервали fallback) винесено в окрему таблицю session_events;
+— 3NF (усунення транзитивних і похідних залежностей): описи ролей винесено в roles, необов’язкові LLM-резюме ізольовано в episode_summaries (зв’язок 1:0..1), у dof_channels усунено транзитивну назву АЦП, а похідні метрики обчислюються динамічно за формулами (3.1)–(3.3) і в поданні session_replay_metrics.
+	VAIN = NADC · (VFS / 32768)	(3.1)
+де
+VAIN — напруга на вході каналу ADS1115, В;
+NADC — сире 16-бітне ціле значення відліку АЦП (0..32767);
+VFS — повний діапазон підсилення PGA (4,096 В для режиму GAIN_ONE).
+	Rflex = Rpullup · VAIN / (VDD − VAIN)	(3.2)
+де
+Rflex — відновлений фізичний опір гнучкого сенсора Spectra Symbol, Ом;
+Rpullup — опір верхнього прецизійного резистора дільника (22 000 Ом ±1%);
+VDD — напруга живлення шини контролера Seeed XIAO ESP32C3 (3,300 В).
+	Ereplay(t) = |θtarget(t) − θhand(t)|	(3.3)
+де
+Ereplay(t) — миттєва похибка відтворення в момент часу t (правило BR-COMP-01), °;
+θtarget(t) — цільовий кут сервоприводу, сформований моделлю або бейзлайном, °;
+θhand(t) — фактичний кут положення сервоприводу за телеметрією, °.
+Фізичну структуру БД (типи PostgreSQL 16, ключі PK/FK/UQ, CHECK та гіпертаблицю telemetry_samples із чанками 7 діб і FK на demonstration_sessions та dof_channels) показано на рисунку 3.2 (вихідний файл — diagrams/db_schema.drawio) та узагальнено в таблиці 3.2.
+Рисунок 3.2 — Діаграма фізичної структури бази даних PostgreSQL 16 + TimescaleDB
+Таблиця 3.2 — Зведена специфікація таблиць і ключових обмежень БД DexMimic
+3.3 Програмна реалізація ORM-моделей і репозиторіїв доступу до БД
+Моделі даних реалізовано в пакеті backend/app/models/ із використанням типізованого синтаксису SQLAlchemy 2.0 (Mapped / mapped_column). Для роботи з БД реалізовано узагальнений асинхронний репозиторій BaseRepository[ModelT: Base] та спеціалізовані класи (UserRepository, GloveRepository, CalibrationRepository, SessionRepository, TelemetryRepository, TranslationModelRepository), що підтримують CRUD-операції, пакетну вставку телеметрії та SQL-агрегацію 95-го перцентиля похибок. Фрагмент реалізації ORM-моделі гіпертаблиці та репозиторію телеметрії наведено в лістингах 3.1 та 3.2.
+Лістинг 3.1 — ORM-модель гіпертаблиці TelemetrySample (backend/app/models/session.py)
+001 | class TelemetrySample(Base):
+002 |     """TimescaleDB hypertable for synchronized per-DoF telemetry frames (BR-F-01, BR-COMP-01)."""
+003 | 
+004 |     __tablename__ = "telemetry_samples"
+005 |     __table_args__ = (
+006 |         CheckConstraint("glove_adc_raw BETWEEN 0 AND 32767", name="valid_glove_adc_raw"),
+007 |         CheckConstraint(
+008 |             "glove_calibrated_norm >= 0.0 AND glove_calibrated_norm <= 1.0",
+009 |             name="valid_glove_calibrated_norm",
+010 |         ),
+011 |         CheckConstraint(
+012 |             "target_angle_deg >= 0.0 AND target_angle_deg <= 180.0",
+013 |             name="valid_target_angle_deg",
+014 |         ),
+015 |         CheckConstraint(
+016 |             "actual_angle_deg >= 0.0 AND actual_angle_deg <= 180.0",
+017 |             name="valid_actual_angle_deg",
+018 |         ),
+019 |         CheckConstraint("servo_current_ma >= 0.0", name="valid_servo_current_ma"),
+020 |         CheckConstraint(
+021 |             "servo_load_pct >= -100.0 AND servo_load_pct <= 100.0",
+022 |             name="valid_servo_load_pct",
+023 |         ),
+024 |         Index(
+025 |             "ix_telemetry_session_channel_time",
+026 |             "session_id",
+027 |             "channel_id",
+028 |             "recorded_at",
+029 |         ),
+030 |     )
+031 | 
+032 |     recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+033 |     session_id: Mapped[uuid.UUID] = mapped_column(
+034 |         UUID(as_uuid=True),
+035 |         ForeignKey("demonstration_sessions.id", ondelete="CASCADE"),
+036 |         primary_key=True,
+037 |     )
+038 |     channel_id: Mapped[int] = mapped_column(
+039 |         SmallInteger,
+040 |         ForeignKey("dof_channels.id", ondelete="RESTRICT"),
+041 |         primary_key=True,
+042 |     )
+043 |     glove_adc_raw: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+044 |     glove_calibrated_norm: Mapped[float] = mapped_column(Float, nullable=False)
+045 |     target_angle_deg: Mapped[float] = mapped_column(Float, nullable=False)
+046 |     actual_angle_deg: Mapped[float] = mapped_column(Float, nullable=False)
+047 |     servo_current_ma: Mapped[float] = mapped_column(Float, nullable=False)
+048 |     servo_load_pct: Mapped[float] = mapped_column(Float, nullable=False)
+Лістинг 3.2 — Методи пакетного запису та SQL-аналітики TelemetryRepository (backend/app/repositories/session_repo.py)
+001 | class TelemetryRepository:
+002 |     def __init__(self, db: AsyncSession) -> None:
+003 |         self.db = db
+004 | 
+005 |     async def bulk_insert(self, rows: list[dict[str, Any]]) -> int:
+006 |         if not rows:
+007 |             return 0
+008 |         await self.db.execute(insert(TelemetrySample), rows)
+009 |         await self.db.flush()
+010 |         return len(rows)
+011 | 
+012 |     async def query_samples(
+013 |         self,
+014 |         *,
+015 |         session_id: UUID,
+016 |         channel_id: int | None = None,
+017 |         from_ts: datetime | None = None,
+018 |         to_ts: datetime | None = None,
+019 |         limit: int = 500,
+020 |         offset: int = 0,
+021 |     ) -> list[TelemetrySample]:
+022 |         stmt = select(TelemetrySample).where(TelemetrySample.session_id == session_id)
+023 |         if channel_id is not None:
+024 |             stmt = stmt.where(TelemetrySample.channel_id == channel_id)
+025 |         if from_ts is not None:
+026 |             stmt = stmt.where(TelemetrySample.recorded_at >= from_ts)
+027 |         if to_ts is not None:
+028 |             stmt = stmt.where(TelemetrySample.recorded_at <= to_ts)
+029 |         stmt = (
+030 |             stmt.order_by(TelemetrySample.recorded_at.asc(), TelemetrySample.channel_id.asc())
+031 |             .limit(limit)
+032 |             .offset(offset)
+033 |         )
+034 |         result = await self.db.execute(stmt)
+035 |         return list(result.scalars().all())
+036 | 
+037 |     async def get_per_channel_replay_error(self, session_id: UUID) -> list[dict[str, Any]]:
+038 |         stmt = text(
+039 |             """
+040 |             SELECT
+041 |                 t.channel_id,
+042 |                 d.code AS channel_code,
+043 |                 COUNT(*)::BIGINT AS sample_count,
+044 |                 ROUND(AVG(ABS(t.target_angle_deg - t.actual_angle_deg))::NUMERIC, 4)
+045 |                     AS mean_replay_error_deg,
+046 |                 ROUND(MAX(ABS(t.target_angle_deg - t.actual_angle_deg))::NUMERIC, 4)
+047 |                     AS max_replay_error_deg,
+048 |                 ROUND(
+049 |                     (
+050 |                         percentile_cont(0.95)
+051 |                         WITHIN GROUP (ORDER BY ABS(t.target_angle_deg - t.actual_angle_deg))
+052 |                     )::NUMERIC,
+053 |                     4
+054 |                 ) AS p95_replay_error_deg
+055 |             FROM telemetry_samples t
+056 |             JOIN dof_channels d ON d.id = t.channel_id
+057 |             WHERE t.session_id = :session_id
+058 |             GROUP BY t.channel_id, d.code
+059 |             ORDER BY t.channel_id ASC
+060 |             """
+061 |         )
+062 |         result = await self.db.execute(stmt, {"session_id": session_id})
+063 |         return [
+064 |             {
+065 |                 "channel_id": int(row["channel_id"]),
+066 |                 "channel_code": str(row["channel_code"]),
+067 |                 "sample_count": int(row["sample_count"]),
+068 |                 "mean_replay_error_deg": float(row["mean_replay_error_deg"]),
+069 |                 "max_replay_error_deg": float(row["max_replay_error_deg"]),
+070 |                 "p95_replay_error_deg": float(row["p95_replay_error_deg"]),
+071 |             }
+072 |             for row in result.mappings()
+073 |         ]
+4 РОЗРОБКА ТА СПЕЦИФІКАЦІЯ ПРИКЛАДНОГО ПРОГРАМНОГО ІНТЕРФЕЙСУ (API)
+4.1 Вибір типу API та модель рольового доступу (JWT + RBAC)
+Згідно з розділом 4.3 Vision & Scope та порівняльним аналізом архітектурних стилів API (таблиця 4.1) для серверної частини обрано REST API над протоколом HTTP/JSON зі специфікацією OpenAPI 3.1. Ієрархія ресурсів DexMimic (сесії, зрізи телеметрії, події безпеки, калібрування, версії моделей) природно відображається на стандартні методи GET, POST, PUT, PATCH і DELETE та забезпечує просту інтеграцію з Android-клієнтом на Kotlin (Retrofit/OkHttp) і локальним edge-рантаймом.
+Таблиця 4.1 — Порівняння типів API для серверної частини DexMimic
+Доступ до захищених ресурсів регулюється підписаним JWT Bearer-токеном (алгоритм HS256), який видається після перевірки Argon2id-хеша пароля на маршруті POST /api/v1/auth/login. Залежність require_roles(*allowed_roles) розмежовує права між ролями operator, researcher та maintainer.
+4.2 Специфікація ендпоінтів розробленого REST API
+Повну машиночитану специфікацію експортовано скриптом scripts/export_openapi.py у файл docs/openapi.yaml, а детальні приклади запитів і відповідей задокументовано в docs/api_spec.md. Основні групи реалізованих ендпоінтів наведено в таблиці 4.2.
+Таблиця 4.2 — Специфікація основних ендпоінтів REST API DexMimic (/api/v1)
+4.3 Фрагмент програмної реалізації маршрутів API та сервісної логіки
+Під час пакетного приймання телеметрії сервер перевіряє належність міток часу до інтервалу сесії, виявляє апаратні відмови сенсорів (напруга >= 3,15 В — обрив, <= 0,20 В — замикання), записує кадри в гіпертаблицю TimescaleDB і перевіряє перевищення допуску похибки за правилом BR-I-01 (лістинг 4.1). Реалізацію перевірки реліз-гейту моделей BR-I-02 наведено в лістингу 4.2.
+Лістинг 4.1 — Пакетне приймання 6-DoF телеметрії та перевірка BR-I-01 (backend/app/api/v1/sessions.py)
+001 | @router.post(
+002 |     "/{session_id}/telemetry",
+003 |     response_model=TelemetryBatchResponse,
+004 |     status_code=status.HTTP_201_CREATED,
+005 |     summary="Bulk ingest synchronized 6-DoF telemetry into TimescaleDB hypertable",
+006 | )
+007 | async def ingest_telemetry_batch(
+008 |     session_id: UUID,
+009 |     payload: TelemetryBatchCreate,
+010 |     _user: Annotated[User, Depends(get_current_user)],
+011 |     db: Annotated[AsyncSession, Depends(get_db)],
+012 | ) -> TelemetryBatchResponse:
+013 |     session_repo = SessionRepository(db)
+014 |     telemetry_repo = TelemetryRepository(db)
+015 |     session = await session_repo.get_by_id(session_id)
+016 |     if session is None:
+017 |         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found.")
+018 | 
+019 |     glove = session.glove
+020 |     rows: list[dict[str, object]] = []
+021 |     errors: list[float] = []
+022 |     fault_samples = 0
+023 | 
+024 |     for item in payload.samples:
+025 |         if not (session.started_at <= item.recorded_at <= session.ended_at):
+026 |             raise HTTPException(
+027 |                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+028 |                 detail=(
+029 |                     f"Telemetry sample timestamp {item.recorded_at.isoformat()} lies outside "
+030 |                     f"session window [{session.started_at.isoformat()}, "
+031 |                     f"{session.ended_at.isoformat()}]."
+032 |                 ),
+033 |             )
+034 |         volts = adc_raw_to_volts(item.glove_adc_raw, float(glove.adc_gain_fs_volts))
+035 |         _, sensor_status = volts_to_flex_resistance_ohms(
+036 |             volts,
+037 |             vdd_volts=float(glove.vdd_volts),
+038 |             pullup_ohms=float(glove.pullup_ohms),
+039 |             open_fault_volts=float(glove.open_fault_volts),
+040 |             short_fault_volts=float(glove.short_fault_volts),
+041 |         )
+042 |         if sensor_status != "ok":
+043 |             fault_samples += 1
+044 | 
+045 |         errors.append(compute_replay_error(item.target_angle_deg, item.actual_angle_deg))
+046 |         rows.append(
+047 |             {
+048 |                 "recorded_at": item.recorded_at,
+049 |                 "session_id": session_id,
+050 |                 "channel_id": item.channel_id,
+051 |                 "glove_adc_raw": item.glove_adc_raw,
+052 |                 "glove_calibrated_norm": item.glove_calibrated_norm,
+053 |                 "target_angle_deg": item.target_angle_deg,
+054 |                 "actual_angle_deg": item.actual_angle_deg,
+055 |                 "servo_current_ma": item.servo_current_ma,
+056 |                 "servo_load_pct": item.servo_load_pct,
+057 |             }
+058 |         )
+059 | 
+060 |     inserted_count = await telemetry_repo.bulk_insert(rows)
+061 | 
+062 |     # Check BR-I-01 automatic replay error tolerance inference over cumulative session telemetry
+063 |     metrics = (await session_repo.get_metrics_map([session_id])).get(session_id, {})
+064 |     overall_mean = metrics.get("mean_replay_error_deg")
+065 |     auto_flagged = False
+066 |     if (
+067 |         overall_mean is not None
+068 |         and overall_mean > settings.replay_error_tolerance_deg
+069 |         and session.status == "valid"
+070 |     ):
+071 |         session.status = "failed_excluded"
+072 |         session.exclusion_reason = "replay_error_exceeded"
+073 |         auto_flagged = True
+074 | 
+075 |     await db.commit()
+076 |     batch_mean = round(sum(errors) / len(errors), 4)
+077 |     return TelemetryBatchResponse(
+078 |         session_id=session_id,
+079 |         inserted_count=inserted_count,
+080 |         batch_mean_replay_error_deg=batch_mean,
+081 |         detected_fault_samples=fault_samples,
+082 |         auto_flagged_excluded=auto_flagged,
+083 |     )
+Лістинг 4.2 — Оцінювання кандидата та реліз-гейт BR-I-02 у ModelService (backend/app/services/model_service.py)
+001 |     async def create_evaluation(
+002 |         self, payload: EvaluationCreate, *, evaluated_by: UUID
+003 |     ) -> ModelEvaluation:
+004 |         candidate = await self.model_repo.get_by_id(payload.candidate_model_id)
+005 |         baseline = await self.model_repo.get_by_id(payload.baseline_model_id)
+006 |         if candidate is None or baseline is None:
+007 |             raise HTTPException(
+008 |                 status_code=status.HTTP_404_NOT_FOUND,
+009 |                 detail="Candidate or baseline translation model not found.",
+010 |             )
+011 | 
+012 |         passed_gate = payload.candidate_mean_error_deg <= payload.baseline_mean_error_deg
+013 |         evaluation = ModelEvaluation(
+014 |             candidate_model_id=payload.candidate_model_id,
+015 |             baseline_model_id=payload.baseline_model_id,
+016 |             evaluated_by=evaluated_by,
+017 |             held_out_session_count=payload.held_out_session_count,
+018 |             candidate_mean_error_deg=payload.candidate_mean_error_deg,
+019 |             baseline_mean_error_deg=payload.baseline_mean_error_deg,
+020 |             passed_gate=passed_gate,
+021 |             notes=payload.notes,
+022 |         )
+023 |         created = await self.eval_repo.add(evaluation)
+024 | 
+025 |         # Apply BR-I-02 inference to candidate lifecycle if still awaiting gate decision
+026 |         if candidate.status == "candidate":
+027 |             candidate.status = "approved" if passed_gate else "rejected"
+028 |             await self.db.flush()
+029 | 
+030 |         return created
+5 ТЕСТУВАННЯ ТА ПЕРЕВІРКА ВЗАЄМОДІЇ API З БАЗОЮ ДАНИХ
+5.1 Автоматизоване інтеграційне тестування (pytest + TimescaleDB)
+Для перевірки коректності ORM-репозиторіїв, міграцій Alembic, обмежень PostgreSQL CHECK/FK, гіпертаблиці TimescaleDB, RBAC-авторизації та REST-маршрутів розроблено набір із 7 комплексних інтеграційних тестів у каталозі backend/tests/, що виконуються через httpx.AsyncClient проти реальної ізольованої бази даних dexmimic_test. Статичний аналіз коду та форматування підтверджено командами ruff check . та ruff format --check . (0 попереджень у 58 файлах). Фактичний протокол виконання pytest наведено на рисунку 5.1 — усі 7 тестових сценаріїв успішно пройдено за 4,09 с без попереджень.
+Рисунок 5.1 — Протокол автоматизованого інтеграційного тестування pytest проти TimescaleDB
+5.2 Верифікація контейнерного розгортання, гіпертаблиці та аналітики API
+Розгортання повної серверної інфраструктури перевірено командою docker compose up -d --build (контейнери dexmimic-timescaledb на базі timescale/timescaledb:latest-pg16 та dexmimic-api на базі Python 3.12). Інспекція бази даних через psql (рисунок 5.2) підтвердила створення всіх 13 доменних таблиць (плюс alembic_version), реєстрацію telemetry_samples у timescaledb_information.hypertables (num_dimensions = 1, num_chunks = 1) та коректний розрахунок агрегованих метрик у поданні session_replay_metrics.
+Рисунок 5.2 — Результати перевірки таблиць, гіпертаблиці TimescaleDB і SQL-подання через psql
+Наскрізну перевірку живого контейнерного API (http://127.0.0.1:8000) виконано за допомогою клієнтського тестового скрипту (рисунок 5.3). Отримано коректні відповіді HTTP 200 для /health (TimescaleDB 2.32.1), JWT-авторизації, 6 активних каналів ADS1115, маніфесту активної моделі v0.3, порівняння дрейфу калібрувань v1 та v2 (+545.9 .. +592.8 Ом) і поканальної аналітики похибок відтворення (таблиця 5.1). За реальними даними, отриманими з REST API для тренувальної сесії #01 (360 відліків, середня похибка 2.3718°, максимальна 4.16°), побудовано аналітичний графік (рисунок 5.4).
+Рисунок 5.3 — Протокол наскрізної перевірки живих HTTP-запитів до контейнерного REST API
+Таблиця 5.1 — Фактичні агреговані метрики демонстраційних сесій (SQL-подання session_replay_metrics)
+Рисунок 5.4 — Поканальний розподіл похибок відтворення та траєкторія DoF 3 із гіпертаблиці TimescaleDB
+ВИСНОВКИ
+У ході виконання лабораторної роботи № 2 спроєктовано, програмно реалізовано та верифіковано базу даних і прикладний програмний інтерфейс (REST API) серверної частини системи DexMimic:
+— обґрунтовано технологічний стек (Python 3.12, FastAPI, SQLAlchemy 2.0 asyncpg, Alembic, PostgreSQL 16 + TimescaleDB 2.32.1, JWT/Argon2 RBAC, Docker Compose), який узгоджує вимоги Vision & Scope v1.1 із подальшим розширенням ML-навчання в лабораторній роботі № 3 та локального edge-інференсу в роботі № 4;
+— розроблено три діаграми у форматі draw.io (UML-діаграму прецедентів, ER-діаграму та фізичну схему БД), що охоплюють 13 таблиць у суворій третій нормальній формі (1NF, 2NF, 3NF), SQL-подання session_replay_metrics та гіпертаблицю telemetry_samples із точним відображенням 6 активних і 2 резервних каналів ADS1115;
+— реалізовано асинхронні ORM-репозиторії з повним набором CRUD-операцій, пакетним завантаженням часових рядів, розрахунком фізичних параметрів дільника напруги 22 кОм і бізнес-правилами BR-C-01, BR-COMP-01, BR-I-01 та BR-I-02;
+— сформовано специфікацію OpenAPI 3.1 (docs/openapi.yaml та docs/api_spec.md) і підтверджено коректність взаємодії API з реальною БД TimescaleDB проходженням усіх 7 інтеграційних тестів pytest (4,09 с, 0 помилок) та живою перевіркою Docker Compose-стеку.
+ПЕРЕЛІК ДЖЕРЕЛ ПОСИЛАННЯ
+1. FastAPI Documentation : modern web framework for building APIs with Python / Sebastián Ramírez. URL: https://fastapi.tiangolo.com/ (дата звернення: 27.11.2026).
+2. SQLAlchemy 2.0 Documentation : Python SQL Toolkit and Object Relational Mapper. URL: https://docs.sqlalchemy.org/en/20/ (дата звернення: 27.11.2026).
+3. TimescaleDB Documentation : Hypertables and Time-Series Data on PostgreSQL. URL: https://docs.timescale.com/ (дата звернення: 27.11.2026).
+4. Alembic Documentation : Database Migrations for SQLAlchemy. URL: https://alembic.sqlalchemy.org/ (дата звернення: 27.11.2026).
+5. OpenAPI Specification v3.1.0 / OpenAPI Initiative. URL: https://spec.openapis.org/oas/v3.1.0 (дата звернення: 27.11.2026).
+6. OMG Unified Modeling Language (OMG UML) Version 2.5.1. Object Management Group, 2017. URL: https://www.omg.org/spec/UML/2.5.1/ (дата звернення: 27.11.2026).
+7. ДСТУ 3008:2015. Інформація та документація. Звіти у сфері науки і техніки. Структура та правила оформлення. Київ : ДП «УкрНДНЦ», 2016. 26 с.
+8. ДСТУ 8302:2015. Інформація та документація. Бібліографічне посилання. Загальні положення та правила складання. Київ : ДП «УкрНДНЦ», 2016. 17 с.
+ДОДАТОК А
+Ключові фрагменти реалізації міграції, фізичних обчислень та адаптерів
+Лістинг А.1 — Створення гіпертаблиці TimescaleDB і подання session_replay_metrics (alembic/versions/0001_initial_schema.py)
+001 |     op.execute(
+002 |         "SELECT create_hypertable("
+003 |         "'telemetry_samples', "
+004 |         "by_range('recorded_at', INTERVAL '7 days'), "
+005 |         "if_not_exists => TRUE);"
+006 |     )
+007 |     op.create_index(
+008 |         "ix_telemetry_session_channel_time",
+009 |         "telemetry_samples",
+010 |         ["session_id", "channel_id", "recorded_at"],
+011 |     )
+012 | 
+013 |     # Read-only SQL view preserving 3NF (zero derived metrics stored in base tables)
+014 |     op.execute(
+015 |         """
+016 |         CREATE VIEW session_replay_metrics AS
+017 |         SELECT
+018 |             session_id,
+019 |             COUNT(*)::BIGINT AS sample_count,
+020 |             ROUND(AVG(ABS(target_angle_deg - actual_angle_deg))::NUMERIC, 4)
+021 |                 AS mean_replay_error_deg,
+022 |             ROUND(MAX(ABS(target_angle_deg - actual_angle_deg))::NUMERIC, 4)
+023 |                 AS max_replay_error_deg,
+024 |             ROUND(AVG(servo_current_ma)::NUMERIC, 2) AS mean_servo_current_ma
+025 |         FROM telemetry_samples
+026 |         GROUP BY session_id;
+027 |         """
+028 |     )
+Лістинг А.2 — Модуль електричних і кінематичних обчислень (backend/app/core/electrical.py)
+001 | """Electrical & kinematic derivations from the 6-DoF Sensor Glove Assembly Guide & VNS BR-COMP-01.
+002 | 
+003 | All quantities below are computed dynamically from primary measured database columns
+004 | so base tables remain strictly in 3NF without redundant derived columns.
+005 | """
+006 | 
+007 | from typing import Literal
+008 | 
+009 | SensorStatus = Literal["ok", "open_circuit", "short_fault"]
+010 | 
+011 | ADS1115_POSITIVE_FULL_SCALE = 32768.0
+012 | 
+013 | 
+014 | def adc_raw_to_volts(adc_raw: int, gain_fs_volts: float = 4.096) -> float:
+015 |     """Convert a signed 16-bit single-ended ADS1115 reading to volts.
+016 | 
+017 |     At GAIN_ONE (+/-4.096 V), 1 LSB = 4.096 / 32768 = 0.000125 V (0.125 mV).
+018 |     """
+019 |     return round(adc_raw * (gain_fs_volts / ADS1115_POSITIVE_FULL_SCALE), 4)
+020 | 
+021 | 
+022 | def volts_to_flex_resistance_ohms(
+023 |     volts: float,
+024 |     *,
+025 |     vdd_volts: float = 3.300,
+026 |     pullup_ohms: float = 22000.0,
+027 |     open_fault_volts: float = 3.150,
+028 |     short_fault_volts: float = 0.200,
+029 | ) -> tuple[float | None, SensorStatus]:
+030 |     """Recover physical Spectra Symbol flex resistance from low-side divider voltage.
+031 | 
+032 |     Formula: R_flex = R_pullup * (V_AIN / (V_DD - V_AIN))
+033 |     Returns (resistance_ohms_or_None, sensor_status).
+034 |     """
+035 |     if volts >= open_fault_volts or volts >= vdd_volts:
+036 |         return None, "open_circuit"
+037 |     if volts <= short_fault_volts:
+038 |         return None, "short_fault"
+039 |     resistance = pullup_ohms * (volts / (vdd_volts - volts))
+040 |     return round(resistance, 1), "ok"
+041 | 
+042 | 
+043 | def compute_replay_error(target_angle_deg: float, actual_angle_deg: float) -> float:
+044 |     """Instantaneous replay error per VNS BR-COMP-01: E_replay(t) = |theta_target - theta_hand|."""
+045 |     return round(abs(target_angle_deg - actual_angle_deg), 4)
+Лістинг А.3 — Контракти розширення для лабораторної роботи № 3 (backend/app/services/adapters.py)
+001 | class ModelTrainerProtocol(Protocol):
+002 |     async def train_candidate(
+003 |         self,
+004 |         *,
+005 |         version_tag: str,
+006 |         train_session_ids: list[UUID],
+007 |         architecture: str,
+008 |     ) -> TrainingArtifactResult: ...
+009 | 
+010 | 
+011 | class EpisodeSummarizerProtocol(Protocol):
+012 |     async def summarize_episode(
+013 |         self,
+014 |         *,
+015 |         session_title: str,
+016 |         duration_sec: float,
+017 |         mean_error_deg: float | None,
+018 |         max_error_deg: float | None,
+019 |         status: str,
+020 |         event_counts: dict[str, int],
+021 |     ) -> SummaryResult: ...
+022 | 
+023 | 
+024 | class StubModelTrainer:
+025 |     """Deterministic offline Lab 2 trainer seam (replaced by real ML trainer in Lab 3)."""
+026 | 
+027 |     adapter_name = "stub_offline_trainer_v1"
+028 | 
+029 |     async def train_candidate(
+030 |         self,
+031 |         *,
+032 |         version_tag: str,
+033 |         train_session_ids: list[UUID],
+034 |         architecture: str,
+035 |     ) -> TrainingArtifactResult:
+036 |         digest_input = f"{version_tag}:{architecture}:{sorted(str(s) for s in train_session_ids)}"
+037 |         sha256_hex = hashlib.sha256(digest_input.encode("utf-8")).hexdigest()
+038 |         return TrainingArtifactResult(
+039 |             artifact_format="onnx",
+040 |             artifact_uri=f"local://artifacts/models/{version_tag}.onnx",
+041 |             artifact_sha256=sha256_hex,
+042 |             adapter_name=self.adapter_name,
+043 |         )
+
+Шар системи | Обрана технологія | Інженерне обґрунтування для DexMimic
+Мова та менеджер середовища | Python 3.12 (uv) | Єдина екосистема для REST API, аналітики похибок і майбутнього ML-пайплайну навчання в лабораторній роботі № 3; швидке відтворюване керування залежностями.
+Вебфреймворк та валідація | FastAPI + Uvicorn + Pydantic v2 | Відповідає вимозі VNS (розділ 4.3) щодо RESTful Web API; автоматично генерує OpenAPI 3.1, Swagger UI (/docs) і строго валідує фізичні межі сенсорів.
+СКБД та часові ряди | PostgreSQL 16 + TimescaleDB 2.32.1 | Забезпечує сувору реляційну цілісність (1NF–3NF, FK, CHECK, часткові унікальні індекси) та гіпертаблицю telemetry_samples із 7-денним партиціонуванням.
+ORM та міграції | SQLAlchemy 2.0 (asyncpg) + Alembic | Повний контроль DDL PostgreSQL/TimescaleDB (складені PK, create_hypertable, SQL-подання) і чистий патерн Repository для CRUD-операцій.
+Автентифікація та RBAC | PyJWT (HS256) + Argon2id (pwdlib) | Надійне хешування паролів і розмежування прав доступу між трьома ролями VNS: operator, researcher, maintainer.
+Контейнеризація та тестування | Docker Compose + pytest + httpx + ruff | Відтворюване розгортання db + api однією командою та інтеграційна перевірка API проти реальної бази dexmimic_test.
+
+
+ID | Код каналу | Анатомічний суглоб | Адреса I2C | Вхід АЦП | Статус v1.1
+1 | thumb_opposition | CMC-суглоб великого пальця | 0x48 | A0 (0) | Активний
+2 | thumb_curl | MCP + IP великого пальця | 0x48 | A1 (1) | Активний
+3 | index_curl | MCP + PIP вказівного пальця | 0x48 | A2 (2) | Активний
+4 | middle_curl | MCP + PIP середнього пальця | 0x49 | A0 (0) | Активний
+5 | ring_curl | MCP + PIP підмізинного пальця | 0x49 | A1 (1) | Активний
+6 | pinky_curl | MCP + PIP мізинця | 0x49 | A2 (2) | Активний
+7 | spare_adc1_a3 | Резерв (опорний GND у v1.1) | 0x48 | A3 (3) | Резервний
+8 | spare_adc2_a3 | Резерв (опорний GND у v1.1) | 0x49 | A3 (3) | Резервний
+
+
+Таблиця / Подання | Первинний ключ | Основні обмеження CHECK / UNIQUE / Індекси
+roles | id (SMALLSERIAL) | UQ(name); CHECK name IN ('operator','researcher','maintainer')
+users | id (UUID) | UQ(email); FK role_id -> roles(id) RESTRICT; хеш Argon2id
+glove_devices | id (UUID) | UQ(device_code, mac); CHECK valid GAIN_ONE/SPS; short < open <= vdd
+hand_devices | id (UUID) | UQ(device_code, mac); CHECK contact_current <= max_current_ma
+dof_channels | id (SMALLINT 1..8) | UQ(code); UQ(adc_i2c_address, adc_pin); 6 активних + 2 резервні
+calibration_profiles | id (UUID) | UQ(operator_id, glove_id, calibration_version); version >= 1
+calibration_channel_params | (calibration_id, channel_id) | CHECK 0 < flat_adc_raw < bent_adc_raw < 32767 (монотонний дільник)
+translation_models | id (UUID) | Частковий UQ(is_active) WHERE is_active; CHECK active -> released
+demonstration_sessions | id (UUID) | CHECK ended_at > started_at; узгодженість BR-I-01 status/reason
+telemetry_samples [HT] | (recorded_at, session_id, channel_id) | Гіпертаблиця TimescaleDB (7d); IX(session_id, channel_id, recorded_at)
+session_events | id (UUID) | CHECK 6 типів подій безпеки/збоїв; resolved_at >= occurred_at
+model_evaluations | id (UUID) | CHECK candidate <> baseline; passed_gate = (cand <= base) (BR-I-02)
+episode_summaries | id (UUID) | UQ(session_id) -> 1:0..1 ізоляція LLM-тексту від числових даних
+session_replay_metrics | VIEW (session_id) | Агрегація COUNT, AVG/MAX |θ_target − θ_hand|, AVG(servo_current_ma)
+
+
+Критерій | REST API (обрано) | GraphQL | gRPC
+Формат і контракт | JSON + OpenAPI 3.1 (Swagger UI) | JSON + SDL-схема | Protobuf + HTTP/2
+Відповідність VNS 4.3 | Пряма вимога документа VNS | Не вимагається | Надлишковий для async-архіву
+Інтеграція з Kotlin / Web | Стандартна (Retrofit, fetch, curl) | Потребує Apollo/клієнт кешу | Потребує кодогенерації proto
+Пакетне завантаження | Простий POST /telemetry (JSON) | Складніші мутації великих батчів | Добре, але без браузерного UI
+
+
+HTTP-метод і шлях | Ролі | Призначення та ключові параметри
+GET /health | Публічний | Перевірка стану API, PostgreSQL, версії TimescaleDB та межі BR-C-01
+POST /api/v1/auth/register, /login | Публічний | Реєстрація operator (Argon2id) та видача JWT Bearer-токена
+GET /api/v1/auth/me; /roles | Усі ролі | Отримання поточного профілю користувача та довідника ролей
+CRUD /api/v1/users[/{id}] | maintainer | Повний CRUD облікових записів і призначення ролей доступу
+CRUD /api/v1/gloves, /hands | R: усі; W: mnt | Реєстр ESP32-C3 рукавичок (дільник 22 кОм) та ESP32-S3 рук
+GET/PATCH /api/v1/dof-channels | R: усі; W: mnt | Огляд 6 активних + 2 резервних каналів ADS1115; активація резерву
+CRUD /api/v1/calibrations[/{id}] | Усі / власник | Версіоновані профілі калібрування з обчисленням V_AIN та R_flex
+GET /api/v1/calibrations/compare | Усі ролі | Порівняння дрейфу між ?base_id=&target_id= на одній рукавичці
+CRUD /api/v1/sessions[/{id}] | Усі / власник | Каталог демонстрацій (фільтри status, dataset_split), прапор BR-I-01
+POST/GET /sessions/{id}/telemetry | Усі ролі | Пакетне завантаження у гіпертаблицю, детекція обриву/КЗ, часовий зріз
+GET /sessions/{id}/replay-error | Усі ролі | Загальна та поканальна аналітика E_replay (mean, p95, max, tolerance)
+CRUD /sessions/{id}/events | Усі / res, mnt | Журнал подій fallback_interval, wireless_drop, contact_halt, faults
+CRUD /api/v1/models; GET /active | R: усі; W: res | Реєстр моделей, видача активного маніфесту (Lab 4), транзакційний реліз
+POST /api/v1/models/train | res, mnt | Точка розширення (Lab 3): запуск адаптера навчання на валідних сесіях
+CRUD /api/v1/evaluations | R: усі; W: res | Оцінювання кандидата проти бейзлайну та гейт BR-I-02 (cand <= base)
+CRUD /sessions/{id}/summary | R: усі; W: res | Опціональне текстове резюме епізоду (MF-10), ізольоване від керування
+
+
+Назва сесії | Статус | Вибірка | Відліків | Середня E_replay, ° | Макс. E_replay, ° | Середній струм, мА
+Power Grasp — Training Episode #01 | valid | train | 360 | 2.3718 | 4.16 | 235.60
+Precision Pinch — Held-Out Evaluation #01 | valid | held_out | 240 | 2.9948 | 5.33 | 234.65
+Missed Grasp — Overcurrent & Fallback Trial | failed_excluded | unassigned | 150 | 5.2938 | 9.75 | 232.93
+

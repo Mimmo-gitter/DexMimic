@@ -1,0 +1,153 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" type="device">
+  <diagram id="dexmimic-use-case" name="UML Use Case — DexMimic Server">
+    <mxGraphModel dx="1422" dy="798" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1500" pageHeight="1020" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="sys_boundary" value="DexMimic Server — REST Web API, Database &amp; Analytics Subsystem" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=center;fontStyle=1;fontSize=15;fillColor=#f8fafc;strokeColor=#334155;strokeWidth=2;spacingTop=10;" vertex="1" parent="1">
+          <mxGeometry x="290" y="30" width="840" height="950" as="geometry" />
+        </mxCell>
+        <mxCell id="act_op" value="Glove Operator&#10;(Kotlin Android App)" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fillColor=#dbeafe;strokeColor=#1e40af;strokeWidth=1.5;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="95" y="165" width="50" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="act_res" value="Robotics Researcher&#10;/ ML Engineer" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fillColor=#dbeafe;strokeColor=#1e40af;strokeWidth=1.5;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="95" y="485" width="50" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="act_mnt" value="System Maintainer&#10;(Lab Builder)" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fillColor=#dbeafe;strokeColor=#1e40af;strokeWidth=1.5;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="95" y="795" width="50" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="act_edge" value="Local Edge Runtime&#10;(ESP32 / Offline Host)" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fillColor=#fef3c7;strokeColor=#92400e;strokeWidth=1.5;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="1285" y="290" width="50" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="act_llm" value="External LLM Service&#10;(Optional, MF-10)" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fillColor=#fef3c7;strokeColor=#92400e;strokeWidth=1.5;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="1285" y="650" width="50" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="uc_cal" value="UC-02: Manage Glove Calibration&#10;Profiles (MF-2)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#1e3a8a;strokeWidth=1.5;fontSize=11.5;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="340" y="85" width="275" height="64" as="geometry" />
+        </mxCell>
+        <mxCell id="uc_drift" value="UC-03: Compare Longitudinal&#10;Calibration Drift (MF-2)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#1e3a8a;strokeWidth=1.5;fontSize=11.5;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="340" y="175" width="275" height="64" as="geometry" />
+        </mxCell>
+        <mxCell id="uc_upload" value="UC-04: Upload Session &amp;&#10;6-DoF Telemetry Batch (BR-F-01)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#1e3a8a;strokeWidth=1.5;fontSize=11.5;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="340" y="270" width="275" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="uc_flag" value="UC-05: Flag Failed Session &amp;&#10;Log Safety/Fault Events (BR-I-01)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#1e3a8a;strokeWidth=1.5;fontSize=11.5;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="340" y="370" width="275" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="uc_cat" value="UC-06: Browse Catalogue &amp;&#10;Replay Error Analytics (MF-9)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#1e3a8a;strokeWidth=1.5;fontSize=11.5;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="340" y="475" width="275" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="uc_train" value="UC-09: Trigger Model Training &amp;&#10;Evaluate vs. Baseline (BR-I-02)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#1e3a8a;strokeWidth=1.5;fontSize=11.5;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="340" y="580" width="275" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="uc_hw" value="UC-12: Register Glove (ESP32-C3)&#10;&amp; Hand (ESP32-S3) Hardware" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#1e3a8a;strokeWidth=1.5;fontSize=11.5;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="340" y="720" width="275" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="uc_dof" value="UC-13: Configure DoF Channels&#10;(6 Active + 2 Spare ADS1115)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#1e3a8a;strokeWidth=1.5;fontSize=11.5;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="340" y="820" width="275" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="uc_auth" value="UC-01: Authenticate &amp; Issue JWT&#10;(Argon2id + RBAC)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#eff6ff;strokeColor=#1d4ed8;strokeWidth=1.5;fontSize=11.5;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="790" y="90" width="285" height="66" as="geometry" />
+        </mxCell>
+        <mxCell id="uc_err" value="UC-07: Compute Instantaneous &amp;&#10;Per-DoF Replay Error (BR-COMP-01)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#f0fdf4;strokeColor=#15803d;strokeWidth=1.5;fontSize=11.5;" vertex="1" parent="1">
+          <mxGeometry x="790" y="270" width="285" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="uc_autoex" value="UC-08: Auto-Exclude Session&#10;Exceeding Error Tolerance (BR-I-01)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#f0fdf4;strokeColor=#15803d;strokeWidth=1.5;fontSize=11.5;" vertex="1" parent="1">
+          <mxGeometry x="790" y="385" width="285" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="uc_model" value="UC-10: Manage &amp; Promote Active&#10;Released Model Manifest (MF-8)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#1e3a8a;strokeWidth=1.5;fontSize=11.5;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="790" y="520" width="285" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="uc_llm" value="UC-11: Generate Read-Only&#10;Plain-Text Summary (MF-10)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#1e3a8a;strokeWidth=1.5;fontSize=11.5;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="790" y="645" width="285" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="uc_users" value="UC-14: Manage Users &amp;&#10;Stakeholder Roles" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#1e3a8a;strokeWidth=1.5;fontSize=11.5;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="790" y="820" width="285" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="note_brc01" value="BR-C-01 Offline Control Boundary:&#10;Live 6-DoF servo control &amp; safety limits&#10;run strictly offline on ESP32-C3/S3.&#10;This server exposes ZERO live&#10;motor control endpoints." style="shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;size=18;fillColor=#fffbeb;strokeColor=#b45309;fontSize=11;align=left;spacingLeft=10;spacingRight=10;" vertex="1" parent="1">
+          <mxGeometry x="1180" y="800" width="280" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="e_11" value="" style="endArrow=none;html=1;strokeColor=#334155;strokeWidth=1.3;rounded=0;" edge="1" parent="1" source="act_op" target="uc_cal">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_12" value="" style="endArrow=none;html=1;strokeColor=#334155;strokeWidth=1.3;rounded=0;" edge="1" parent="1" source="act_op" target="uc_drift">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_13" value="" style="endArrow=none;html=1;strokeColor=#334155;strokeWidth=1.3;rounded=0;" edge="1" parent="1" source="act_op" target="uc_upload">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_14" value="" style="endArrow=none;html=1;strokeColor=#334155;strokeWidth=1.3;rounded=0;" edge="1" parent="1" source="act_op" target="uc_flag">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_15" value="" style="endArrow=none;html=1;strokeColor=#334155;strokeWidth=1.3;rounded=0;" edge="1" parent="1" source="act_res" target="uc_drift">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_16" value="" style="endArrow=none;html=1;strokeColor=#334155;strokeWidth=1.3;rounded=0;" edge="1" parent="1" source="act_res" target="uc_flag">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_17" value="" style="endArrow=none;html=1;strokeColor=#334155;strokeWidth=1.3;rounded=0;" edge="1" parent="1" source="act_res" target="uc_cat">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_18" value="" style="endArrow=none;html=1;strokeColor=#334155;strokeWidth=1.3;rounded=0;" edge="1" parent="1" source="act_res" target="uc_train">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_19" value="" style="endArrow=none;html=1;strokeColor=#334155;strokeWidth=1.3;rounded=0;" edge="1" parent="1" source="act_res" target="uc_model">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_20" value="" style="endArrow=none;html=1;strokeColor=#334155;strokeWidth=1.3;rounded=0;" edge="1" parent="1" source="act_res" target="uc_llm">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_21" value="" style="endArrow=none;html=1;strokeColor=#334155;strokeWidth=1.3;rounded=0;" edge="1" parent="1" source="act_mnt" target="uc_hw">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_22" value="" style="endArrow=none;html=1;strokeColor=#334155;strokeWidth=1.3;rounded=0;" edge="1" parent="1" source="act_mnt" target="uc_dof">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_23" value="" style="endArrow=none;html=1;strokeColor=#334155;strokeWidth=1.3;rounded=0;" edge="1" parent="1" source="act_mnt" target="uc_users">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_24" value="" style="endArrow=none;html=1;strokeColor=#334155;strokeWidth=1.3;rounded=0;" edge="1" parent="1" source="act_op" target="uc_auth">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="215" y="110" />
+              <mxPoint x="745" y="55" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_25" value="async batch" style="endArrow=none;html=1;strokeColor=#334155;strokeWidth=1.3;rounded=0;" edge="1" parent="1" source="act_edge" target="uc_upload">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1165" y="235" />
+              <mxPoint x="670" y="235" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_26" value="pull active&#10;manifest" style="endArrow=none;html=1;strokeColor=#334155;strokeWidth=1.3;rounded=0;" edge="1" parent="1" source="act_edge" target="uc_model">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_27" value="read-only&#10;text gen" style="endArrow=none;html=1;strokeColor=#334155;strokeWidth=1.3;rounded=0;" edge="1" parent="1" source="act_llm" target="uc_llm">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_28" value="«include»" style="endArrow=open;endSize=10;dashed=1;html=1;strokeColor=#1d4ed8;strokeWidth=1.3;fontSize=10.5;labelBackgroundColor=#f8fafc;" edge="1" parent="1" source="uc_upload" target="uc_err">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_29" value="«include»" style="endArrow=open;endSize=10;dashed=1;html=1;strokeColor=#1d4ed8;strokeWidth=1.3;fontSize=10.5;labelBackgroundColor=#f8fafc;" edge="1" parent="1" source="uc_cat" target="uc_err">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_30" value="«include»" style="endArrow=open;endSize=10;dashed=1;html=1;strokeColor=#1d4ed8;strokeWidth=1.3;fontSize=10.5;labelBackgroundColor=#f8fafc;" edge="1" parent="1" source="uc_train" target="uc_model">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_31" value="«extend»" style="endArrow=open;endSize=10;dashed=1;html=1;strokeColor=#15803d;strokeWidth=1.3;fontSize=10.5;labelBackgroundColor=#f8fafc;" edge="1" parent="1" source="uc_autoex" target="uc_upload">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_32" value="«extend»" style="endArrow=open;endSize=10;dashed=1;html=1;strokeColor=#15803d;strokeWidth=1.3;fontSize=10.5;labelBackgroundColor=#f8fafc;" edge="1" parent="1" source="uc_llm" target="uc_cat">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_33" value="" style="dashed=1;endArrow=none;html=1;strokeColor=#b45309;" edge="1" parent="1" source="note_brc01" target="act_edge">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

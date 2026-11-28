@@ -1,0 +1,4017 @@
+openapi: 3.1.0
+info:
+  title: DexMimic REST API
+  description: 'Server-side RESTful Web API for **DexMimic** (*Glove-Controlled Training
+    Robotic Hand*, VNS v1.1).
+
+
+    ### Architectural Safety Boundary (`BR-C-01`)
+
+    Live 6-DoF glove-to-hand teleoperation, edge translation inference, and servo
+    angle/speed/current
+
+    safety limits run strictly **locally and offline** on ESP32-C3 / ESP32-S3 hardware.
+    This REST API
+
+    exposes **zero** live motor control endpoints; it serves asynchronous archival,
+    longitudinal
+
+    calibration comparison (`MF-2`), replay-error analytics (`BR-COMP-01`, `MF-9`),
+    model versioning
+
+    and release gating (`BR-I-02`, `MF-8`), and optional read-only episode summaries
+    (`MF-10`).
+
+
+    ### Stakeholder Roles (JWT Bearer RBAC)
+
+    - `operator` — Calibrates gloves, uploads sessions, flags failed demonstrations
+    (`BR-I-01`).
+
+    - `researcher` — Audits replay errors, curates data, manages models, evaluations,
+    and summaries.
+
+    - `maintainer` — Registers ESP32-C3 gloves, ESP32-S3 hands, DoF channels, and
+    manages users.'
+  contact:
+    name: Dmytro Hontarenko (NURE, PZPI-24-2)
+  version: 0.2.0
+paths:
+  /health:
+    get:
+      tags:
+      - System
+      summary: Health probe for API, PostgreSQL, and TimescaleDB
+      operationId: health_check_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                type: object
+                title: Response Health Check Health Get
+  /api/v1/auth/register:
+    post:
+      tags:
+      - Authentication
+      summary: Register a new Glove Operator account
+      operationId: register_api_v1_auth_register_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserRead'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/auth/login:
+    post:
+      tags:
+      - Authentication
+      summary: Authenticate with email and password to obtain a JWT Bearer token
+      operationId: login_api_v1_auth_login_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/auth/me:
+    get:
+      tags:
+      - Authentication
+      summary: Return the currently authenticated user profile
+      operationId: read_current_user_api_v1_auth_me_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserRead'
+      security:
+      - HTTPBearer: []
+  /api/v1/roles:
+    get:
+      tags:
+      - Users & Roles
+      summary: List stakeholder roles
+      operationId: list_roles_api_v1_roles_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/RoleRead'
+                type: array
+                title: Response List Roles Api V1 Roles Get
+      security:
+      - HTTPBearer: []
+  /api/v1/users:
+    get:
+      tags:
+      - Users & Roles
+      summary: List all users (maintainer only)
+      operationId: list_users_api_v1_users_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 200
+          minimum: 1
+          default: 50
+          title: Limit
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: Offset
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserRead'
+                title: Response List Users Api V1 Users Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      tags:
+      - Users & Roles
+      summary: Create a user with an assigned stakeholder role (maintainer only)
+      operationId: create_user_api_v1_users_post
+      security:
+      - HTTPBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserRead'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/users/{user_id}:
+    get:
+      tags:
+      - Users & Roles
+      summary: Get a user by ID
+      operationId: get_user_api_v1_users__user_id__get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: User Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserRead'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    patch:
+      tags:
+      - Users & Roles
+      summary: Update user profile, role, or active status (maintainer only)
+      operationId: update_user_api_v1_users__user_id__patch
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: User Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserRead'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      tags:
+      - Users & Roles
+      summary: Delete a user account (maintainer only)
+      operationId: delete_user_api_v1_users__user_id__delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: User Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/gloves:
+    get:
+      tags:
+      - Hardware Registry & DoF Channels
+      summary: List registered sensor gloves
+      operationId: list_gloves_api_v1_gloves_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 200
+          minimum: 1
+          default: 50
+          title: Limit
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: Offset
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/GloveRead'
+                title: Response List Gloves Api V1 Gloves Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      tags:
+      - Hardware Registry & DoF Channels
+      summary: Register a new wearable sensor glove (maintainer only)
+      operationId: create_glove_api_v1_gloves_post
+      security:
+      - HTTPBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GloveCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GloveRead'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/gloves/{glove_id}:
+    get:
+      tags:
+      - Hardware Registry & DoF Channels
+      summary: Get a sensor glove by ID
+      operationId: get_glove_api_v1_gloves__glove_id__get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: glove_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Glove Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GloveRead'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    patch:
+      tags:
+      - Hardware Registry & DoF Channels
+      summary: Update sensor glove electrical/firmware specs (maintainer only)
+      operationId: update_glove_api_v1_gloves__glove_id__patch
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: glove_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Glove Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GloveUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GloveRead'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      tags:
+      - Hardware Registry & DoF Channels
+      summary: Delete a registered sensor glove (maintainer only)
+      operationId: delete_glove_api_v1_gloves__glove_id__delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: glove_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Glove Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/hands:
+    get:
+      tags:
+      - Hardware Registry & DoF Channels
+      summary: List registered robotic hands
+      operationId: list_hands_api_v1_hands_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 200
+          minimum: 1
+          default: 50
+          title: Limit
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: Offset
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/HandRead'
+                title: Response List Hands Api V1 Hands Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      tags:
+      - Hardware Registry & DoF Channels
+      summary: Register a new robotic hand controller (maintainer only)
+      operationId: create_hand_api_v1_hands_post
+      security:
+      - HTTPBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HandCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HandRead'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/hands/{hand_id}:
+    get:
+      tags:
+      - Hardware Registry & DoF Channels
+      summary: Get a robotic hand by ID
+      operationId: get_hand_api_v1_hands__hand_id__get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: hand_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Hand Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HandRead'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    patch:
+      tags:
+      - Hardware Registry & DoF Channels
+      summary: Update robotic hand metadata & safety limit mirror (maintainer only)
+      operationId: update_hand_api_v1_hands__hand_id__patch
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: hand_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Hand Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HandUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HandRead'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      tags:
+      - Hardware Registry & DoF Channels
+      summary: Delete a registered robotic hand (maintainer only)
+      operationId: delete_hand_api_v1_hands__hand_id__delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: hand_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Hand Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/dof-channels:
+    get:
+      tags:
+      - Hardware Registry & DoF Channels
+      summary: List DoF-to-ADS1115 hardware channel assignments
+      operationId: list_dof_channels_api_v1_dof_channels_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: active_only
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+          title: Active Only
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DofChannelRead'
+                title: Response List Dof Channels Api V1 Dof Channels Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/dof-channels/{channel_id}:
+    get:
+      tags:
+      - Hardware Registry & DoF Channels
+      summary: Get a single DoF channel definition
+      operationId: get_dof_channel_api_v1_dof_channels__channel_id__get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: channel_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Channel Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DofChannelRead'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    patch:
+      tags:
+      - Hardware Registry & DoF Channels
+      summary: Update DoF channel label or toggle spare channel active status (maintainer
+        only)
+      operationId: update_dof_channel_api_v1_dof_channels__channel_id__patch
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: channel_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Channel Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DofChannelUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DofChannelRead'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/calibrations/compare:
+    get:
+      tags:
+      - Calibrations (MF-2)
+      summary: Compare two calibration profiles to measure longitudinal sensor drift
+        (MF-2)
+      operationId: compare_calibrations_api_v1_calibrations_compare_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: base_id
+        in: query
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Base Id
+      - name: target_id
+        in: query
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Target Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CalibrationCompareResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/calibrations:
+    get:
+      tags:
+      - Calibrations (MF-2)
+      summary: List calibration profiles with optional operator and glove filters
+      operationId: list_calibrations_api_v1_calibrations_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: operator_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Operator Id
+      - name: glove_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Glove Id
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 200
+          minimum: 1
+          default: 50
+          title: Limit
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: Offset
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CalibrationRead'
+                title: Response List Calibrations Api V1 Calibrations Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      tags:
+      - Calibrations (MF-2)
+      summary: Create a new versioned glove calibration profile
+      operationId: create_calibration_api_v1_calibrations_post
+      security:
+      - HTTPBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CalibrationCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CalibrationRead'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/calibrations/{calibration_id}:
+    get:
+      tags:
+      - Calibrations (MF-2)
+      summary: Get a calibration profile with computed voltages and resistances
+      operationId: get_calibration_api_v1_calibrations__calibration_id__get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: calibration_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Calibration Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CalibrationRead'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    patch:
+      tags:
+      - Calibrations (MF-2)
+      summary: Update calibration metadata or per-channel calibration points
+      operationId: update_calibration_api_v1_calibrations__calibration_id__patch
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: calibration_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Calibration Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CalibrationUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CalibrationRead'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      tags:
+      - Calibrations (MF-2)
+      summary: Delete an unreferenced calibration profile
+      operationId: delete_calibration_api_v1_calibrations__calibration_id__delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: calibration_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Calibration Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/sessions:
+    get:
+      tags:
+      - Demonstration Sessions, Telemetry & Summaries
+      summary: Browse demonstration catalogue with filtering and computed replay-error
+        metrics
+      operationId: list_sessions_api_v1_sessions_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - valid
+            - failed_excluded
+            type: string
+          - type: 'null'
+          title: Status
+      - name: dataset_split
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - unassigned
+            - train
+            - held_out
+            type: string
+          - type: 'null'
+          title: Dataset Split
+      - name: operator_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Operator Id
+      - name: model_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Model Id
+      - name: glove_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Glove Id
+      - name: hand_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Hand Id
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 200
+          minimum: 1
+          default: 50
+          title: Limit
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: Offset
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SessionRead'
+                title: Response List Sessions Api V1 Sessions Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      tags:
+      - Demonstration Sessions, Telemetry & Summaries
+      summary: Create a new synchronized demonstration session record (BR-F-01)
+      operationId: create_session_api_v1_sessions_post
+      security:
+      - HTTPBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SessionCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionRead'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/sessions/{session_id}:
+    get:
+      tags:
+      - Demonstration Sessions, Telemetry & Summaries
+      summary: Get full session detail including events, replay metrics, and optional
+        summary
+      operationId: get_session_api_v1_sessions__session_id__get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Session Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionDetailRead'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    patch:
+      tags:
+      - Demonstration Sessions, Telemetry & Summaries
+      summary: Update session split/notes or flag/unflag as Failed / Excluded (BR-I-01)
+      operationId: update_session_api_v1_sessions__session_id__patch
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Session Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SessionUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionRead'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      tags:
+      - Demonstration Sessions, Telemetry & Summaries
+      summary: Delete a demonstration session and cascade telemetry, events, and summary
+      operationId: delete_session_api_v1_sessions__session_id__delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Session Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/sessions/{session_id}/telemetry:
+    post:
+      tags:
+      - Demonstration Sessions, Telemetry & Summaries
+      summary: Bulk ingest synchronized 6-DoF telemetry into TimescaleDB hypertable
+      operationId: ingest_telemetry_batch_api_v1_sessions__session_id__telemetry_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Session Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TelemetryBatchCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TelemetryBatchResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    get:
+      tags:
+      - Demonstration Sessions, Telemetry & Summaries
+      summary: Query synchronized time-series telemetry with derived voltage, resistance
+        & error
+      operationId: get_session_telemetry_api_v1_sessions__session_id__telemetry_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Session Id
+      - name: channel_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+            maximum: 8
+            minimum: 1
+          - type: 'null'
+          title: Channel Id
+      - name: from_ts
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: From Ts
+      - name: to_ts
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: To Ts
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 5000
+          minimum: 1
+          default: 500
+          title: Limit
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: Offset
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TelemetrySampleRead'
+                title: Response Get Session Telemetry Api V1 Sessions  Session Id  Telemetry
+                  Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/sessions/{session_id}/replay-error:
+    get:
+      tags:
+      - Demonstration Sessions, Telemetry & Summaries
+      summary: Compute overall and per-DoF replay error report (BR-COMP-01, MF-9)
+      operationId: get_session_replay_error_api_v1_sessions__session_id__replay_error_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Session Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionReplayErrorReport'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/sessions/{session_id}/events:
+    get:
+      tags:
+      - Demonstration Sessions, Telemetry & Summaries
+      summary: List safety, fallback, and sensor fault events logged in a session
+      operationId: list_session_events_api_v1_sessions__session_id__events_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Session Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SessionEventRead'
+                title: Response List Session Events Api V1 Sessions  Session Id  Events
+                  Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      tags:
+      - Demonstration Sessions, Telemetry & Summaries
+      summary: Log a fallback, wireless drop, contact halt, clamp, or sensor fault
+        event
+      operationId: create_session_event_api_v1_sessions__session_id__events_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Session Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SessionEventCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionEventRead'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/sessions/{session_id}/events/{event_id}:
+    delete:
+      tags:
+      - Demonstration Sessions, Telemetry & Summaries
+      summary: Delete a logged session event (researcher or maintainer)
+      operationId: delete_session_event_api_v1_sessions__session_id__events__event_id__delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Session Id
+      - name: event_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Event Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/sessions/{session_id}/summary:
+    post:
+      tags:
+      - Demonstration Sessions, Telemetry & Summaries
+      summary: Create or auto-generate a read-only plain-text episode summary (MF-10)
+      operationId: create_episode_summary_api_v1_sessions__session_id__summary_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Session Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EpisodeSummaryCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EpisodeSummaryRead'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    get:
+      tags:
+      - Demonstration Sessions, Telemetry & Summaries
+      summary: Retrieve the plain-text episode summary for a demonstration session
+      operationId: get_episode_summary_api_v1_sessions__session_id__summary_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Session Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EpisodeSummaryRead'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    put:
+      tags:
+      - Demonstration Sessions, Telemetry & Summaries
+      summary: Update the plain-text episode summary (researcher or maintainer)
+      operationId: update_episode_summary_api_v1_sessions__session_id__summary_put
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Session Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EpisodeSummaryUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EpisodeSummaryRead'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      tags:
+      - Demonstration Sessions, Telemetry & Summaries
+      summary: Delete an episode summary (researcher or maintainer)
+      operationId: delete_episode_summary_api_v1_sessions__session_id__summary_delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Session Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/models/active:
+    get:
+      tags:
+      - Translation Models (MF-3, MF-4, MF-8)
+      summary: Fetch the currently active released model manifest (for Lab 4 edge
+        runtime sync)
+      operationId: get_active_model_api_v1_models_active_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelRead'
+      security:
+      - HTTPBearer: []
+  /api/v1/models/train:
+    post:
+      tags:
+      - Translation Models (MF-3, MF-4, MF-8)
+      summary: Trigger candidate model training over valid training sessions (Lab
+        3 adapter seam)
+      operationId: train_candidate_model_api_v1_models_train_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModelTrainRequest'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelTrainResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - HTTPBearer: []
+  /api/v1/models:
+    get:
+      tags:
+      - Translation Models (MF-3, MF-4, MF-8)
+      summary: List all registered translation models (numerical baseline and learned
+        versions)
+      operationId: list_models_api_v1_models_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - candidate
+            - approved
+            - released
+            - rejected
+            - archived
+            type: string
+          - type: 'null'
+          title: Status
+      - name: model_kind
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - numerical_baseline
+            - learned_model
+            type: string
+          - type: 'null'
+          title: Model Kind
+      - name: is_active
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Is Active
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 200
+          minimum: 1
+          default: 50
+          title: Limit
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: Offset
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ModelRead'
+                title: Response List Models Api V1 Models Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      tags:
+      - Translation Models (MF-3, MF-4, MF-8)
+      summary: Register a numerical baseline or learned translation model version
+      operationId: create_model_api_v1_models_post
+      security:
+      - HTTPBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModelCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelRead'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/models/{model_id}:
+    get:
+      tags:
+      - Translation Models (MF-3, MF-4, MF-8)
+      summary: Get a translation model version by ID
+      operationId: get_model_api_v1_models__model_id__get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: model_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Model Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelRead'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    patch:
+      tags:
+      - Translation Models (MF-3, MF-4, MF-8)
+      summary: Update model lifecycle status or promote a released model to active
+        (BR-I-02)
+      operationId: update_model_api_v1_models__model_id__patch
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: model_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Model Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModelUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelRead'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      tags:
+      - Translation Models (MF-3, MF-4, MF-8)
+      summary: Delete an unreferenced translation model version
+      operationId: delete_model_api_v1_models__model_id__delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: model_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Model Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/evaluations:
+    get:
+      tags:
+      - Model Evaluations & Release Gate (BR-I-02)
+      summary: List held-out candidate vs. baseline evaluation records
+      operationId: list_evaluations_api_v1_evaluations_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: candidate_model_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Candidate Model Id
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 200
+          minimum: 1
+          default: 50
+          title: Limit
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: Offset
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/EvaluationRead'
+                title: Response List Evaluations Api V1 Evaluations Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      tags:
+      - Model Evaluations & Release Gate (BR-I-02)
+      summary: Record a held-out evaluation and apply the BR-I-02 release gate
+      operationId: create_evaluation_api_v1_evaluations_post
+      security:
+      - HTTPBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EvaluationCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvaluationRead'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/evaluations/{evaluation_id}:
+    get:
+      tags:
+      - Model Evaluations & Release Gate (BR-I-02)
+      summary: Get a model evaluation record by ID
+      operationId: get_evaluation_api_v1_evaluations__evaluation_id__get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: evaluation_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Evaluation Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvaluationRead'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      tags:
+      - Model Evaluations & Release Gate (BR-I-02)
+      summary: Delete a model evaluation record (researcher or maintainer)
+      operationId: delete_evaluation_api_v1_evaluations__evaluation_id__delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: evaluation_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Evaluation Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+components:
+  schemas:
+    CalibrationChannelCreate:
+      properties:
+        channel_id:
+          type: integer
+          maximum: 8.0
+          minimum: 1.0
+          title: Channel Id
+        flat_adc_raw:
+          type: integer
+          exclusiveMaximum: 32767.0
+          exclusiveMinimum: 0.0
+          title: Flat Adc Raw
+          examples:
+          - 14042
+        bent_adc_raw:
+          type: integer
+          exclusiveMaximum: 32767.0
+          exclusiveMinimum: 0.0
+          title: Bent Adc Raw
+          examples:
+          - 20412
+        min_angle_deg:
+          anyOf:
+          - type: number
+            maximum: 180.0
+            minimum: 0.0
+          - type: string
+          title: Min Angle Deg
+          default: '0.00'
+        max_angle_deg:
+          anyOf:
+          - type: number
+            maximum: 180.0
+            exclusiveMinimum: 0.0
+          - type: string
+          title: Max Angle Deg
+          default: '80.00'
+        smoothing_alpha:
+          anyOf:
+          - type: number
+            maximum: 1.0
+            exclusiveMinimum: 0.0
+          - type: string
+          title: Smoothing Alpha
+          default: '0.250'
+      type: object
+      required:
+      - channel_id
+      - flat_adc_raw
+      - bent_adc_raw
+      title: CalibrationChannelCreate
+    CalibrationChannelDrift:
+      properties:
+        channel_id:
+          type: integer
+          title: Channel Id
+        channel_code:
+          type: string
+          title: Channel Code
+        delta_flat_adc:
+          type: integer
+          title: Delta Flat Adc
+        delta_bent_adc:
+          type: integer
+          title: Delta Bent Adc
+        delta_flat_voltage_v:
+          type: number
+          title: Delta Flat Voltage V
+        delta_bent_voltage_v:
+          type: number
+          title: Delta Bent Voltage V
+        delta_flat_resistance_ohm:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Delta Flat Resistance Ohm
+        delta_bent_resistance_ohm:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Delta Bent Resistance Ohm
+      type: object
+      required:
+      - channel_id
+      - channel_code
+      - delta_flat_adc
+      - delta_bent_adc
+      - delta_flat_voltage_v
+      - delta_bent_voltage_v
+      - delta_flat_resistance_ohm
+      - delta_bent_resistance_ohm
+      title: CalibrationChannelDrift
+    CalibrationChannelRead:
+      properties:
+        channel_id:
+          type: integer
+          title: Channel Id
+        channel_code:
+          type: string
+          title: Channel Code
+        flat_adc_raw:
+          type: integer
+          title: Flat Adc Raw
+        bent_adc_raw:
+          type: integer
+          title: Bent Adc Raw
+        flat_voltage_v:
+          type: number
+          title: Flat Voltage V
+        bent_voltage_v:
+          type: number
+          title: Bent Voltage V
+        flat_resistance_ohm:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Flat Resistance Ohm
+        bent_resistance_ohm:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Bent Resistance Ohm
+        flat_sensor_status:
+          type: string
+          title: Flat Sensor Status
+        bent_sensor_status:
+          type: string
+          title: Bent Sensor Status
+        min_angle_deg:
+          type: string
+          title: Min Angle Deg
+        max_angle_deg:
+          type: string
+          title: Max Angle Deg
+        smoothing_alpha:
+          type: string
+          title: Smoothing Alpha
+      type: object
+      required:
+      - channel_id
+      - channel_code
+      - flat_adc_raw
+      - bent_adc_raw
+      - flat_voltage_v
+      - bent_voltage_v
+      - flat_resistance_ohm
+      - bent_resistance_ohm
+      - flat_sensor_status
+      - bent_sensor_status
+      - min_angle_deg
+      - max_angle_deg
+      - smoothing_alpha
+      title: CalibrationChannelRead
+    CalibrationCompareResponse:
+      properties:
+        base_calibration_id:
+          type: string
+          format: uuid
+          title: Base Calibration Id
+        target_calibration_id:
+          type: string
+          format: uuid
+          title: Target Calibration Id
+        base_version:
+          type: integer
+          title: Base Version
+        target_version:
+          type: integer
+          title: Target Version
+        glove_id:
+          type: string
+          format: uuid
+          title: Glove Id
+        channel_drifts:
+          items:
+            $ref: '#/components/schemas/CalibrationChannelDrift'
+          type: array
+          title: Channel Drifts
+      type: object
+      required:
+      - base_calibration_id
+      - target_calibration_id
+      - base_version
+      - target_version
+      - glove_id
+      - channel_drifts
+      title: CalibrationCompareResponse
+    CalibrationCreate:
+      properties:
+        glove_id:
+          type: string
+          format: uuid
+          title: Glove Id
+        profile_name:
+          type: string
+          maxLength: 120
+          minLength: 2
+          title: Profile Name
+          examples:
+          - Morning Calibration
+        notes:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Notes
+        channels:
+          items:
+            $ref: '#/components/schemas/CalibrationChannelCreate'
+          type: array
+          maxItems: 8
+          minItems: 1
+          title: Channels
+      type: object
+      required:
+      - glove_id
+      - profile_name
+      - channels
+      title: CalibrationCreate
+    CalibrationRead:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        operator_id:
+          type: string
+          format: uuid
+          title: Operator Id
+        glove_id:
+          type: string
+          format: uuid
+          title: Glove Id
+        profile_name:
+          type: string
+          title: Profile Name
+        calibration_version:
+          type: integer
+          title: Calibration Version
+        notes:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Notes
+        calibrated_at:
+          type: string
+          format: date-time
+          title: Calibrated At
+        channels:
+          items:
+            $ref: '#/components/schemas/CalibrationChannelRead'
+          type: array
+          title: Channels
+      type: object
+      required:
+      - id
+      - operator_id
+      - glove_id
+      - profile_name
+      - calibration_version
+      - notes
+      - calibrated_at
+      - channels
+      title: CalibrationRead
+    CalibrationUpdate:
+      properties:
+        profile_name:
+          anyOf:
+          - type: string
+            maxLength: 120
+            minLength: 2
+          - type: 'null'
+          title: Profile Name
+        notes:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Notes
+        channels:
+          anyOf:
+          - items:
+              $ref: '#/components/schemas/CalibrationChannelCreate'
+            type: array
+            maxItems: 8
+            minItems: 1
+          - type: 'null'
+          title: Channels
+      type: object
+      title: CalibrationUpdate
+    DofChannelRead:
+      properties:
+        id:
+          type: integer
+          title: Id
+        code:
+          type: string
+          title: Code
+        display_name:
+          type: string
+          title: Display Name
+        anatomical_joint:
+          type: string
+          title: Anatomical Joint
+        adc_i2c_address:
+          type: string
+          title: Adc I2C Address
+        adc_pin:
+          type: integer
+          title: Adc Pin
+        is_active:
+          type: boolean
+          title: Is Active
+      type: object
+      required:
+      - id
+      - code
+      - display_name
+      - anatomical_joint
+      - adc_i2c_address
+      - adc_pin
+      - is_active
+      title: DofChannelRead
+    DofChannelUpdate:
+      properties:
+        display_name:
+          anyOf:
+          - type: string
+            maxLength: 64
+            minLength: 2
+          - type: 'null'
+          title: Display Name
+        anatomical_joint:
+          anyOf:
+          - type: string
+            maxLength: 64
+            minLength: 2
+          - type: 'null'
+          title: Anatomical Joint
+        is_active:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Is Active
+      type: object
+      title: DofChannelUpdate
+    DofReplayError:
+      properties:
+        channel_id:
+          type: integer
+          title: Channel Id
+        channel_code:
+          type: string
+          title: Channel Code
+        sample_count:
+          type: integer
+          title: Sample Count
+        mean_replay_error_deg:
+          type: number
+          title: Mean Replay Error Deg
+        max_replay_error_deg:
+          type: number
+          title: Max Replay Error Deg
+        p95_replay_error_deg:
+          type: number
+          title: P95 Replay Error Deg
+      type: object
+      required:
+      - channel_id
+      - channel_code
+      - sample_count
+      - mean_replay_error_deg
+      - max_replay_error_deg
+      - p95_replay_error_deg
+      title: DofReplayError
+    EpisodeSummaryCreate:
+      properties:
+        llm_provider:
+          type: string
+          maxLength: 64
+          minLength: 2
+          title: Llm Provider
+          default: stub_offline
+        llm_model_name:
+          type: string
+          maxLength: 64
+          minLength: 2
+          title: Llm Model Name
+          default: dexmimic-stub-v1
+        summary_text:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Summary Text
+          description: Provide custom summary text or omit to invoke the pluggable
+            LLM summarizer adapter.
+      type: object
+      title: EpisodeSummaryCreate
+    EpisodeSummaryRead:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        session_id:
+          type: string
+          format: uuid
+          title: Session Id
+        llm_provider:
+          type: string
+          title: Llm Provider
+        llm_model_name:
+          type: string
+          title: Llm Model Name
+        summary_text:
+          type: string
+          title: Summary Text
+        generated_by:
+          type: string
+          format: uuid
+          title: Generated By
+        generated_at:
+          type: string
+          format: date-time
+          title: Generated At
+      type: object
+      required:
+      - id
+      - session_id
+      - llm_provider
+      - llm_model_name
+      - summary_text
+      - generated_by
+      - generated_at
+      title: EpisodeSummaryRead
+    EpisodeSummaryUpdate:
+      properties:
+        llm_provider:
+          anyOf:
+          - type: string
+            maxLength: 64
+            minLength: 2
+          - type: 'null'
+          title: Llm Provider
+        llm_model_name:
+          anyOf:
+          - type: string
+            maxLength: 64
+            minLength: 2
+          - type: 'null'
+          title: Llm Model Name
+        summary_text:
+          type: string
+          minLength: 5
+          title: Summary Text
+      type: object
+      required:
+      - summary_text
+      title: EpisodeSummaryUpdate
+    EvaluationCreate:
+      properties:
+        candidate_model_id:
+          type: string
+          format: uuid
+          title: Candidate Model Id
+        baseline_model_id:
+          type: string
+          format: uuid
+          title: Baseline Model Id
+        held_out_session_count:
+          type: integer
+          minimum: 1.0
+          title: Held Out Session Count
+        candidate_mean_error_deg:
+          anyOf:
+          - type: number
+            minimum: 0.0
+          - type: string
+          title: Candidate Mean Error Deg
+        baseline_mean_error_deg:
+          anyOf:
+          - type: number
+            minimum: 0.0
+          - type: string
+          title: Baseline Mean Error Deg
+        notes:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Notes
+      type: object
+      required:
+      - candidate_model_id
+      - baseline_model_id
+      - held_out_session_count
+      - candidate_mean_error_deg
+      - baseline_mean_error_deg
+      title: EvaluationCreate
+    EvaluationRead:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        candidate_model_id:
+          type: string
+          format: uuid
+          title: Candidate Model Id
+        baseline_model_id:
+          type: string
+          format: uuid
+          title: Baseline Model Id
+        evaluated_by:
+          type: string
+          format: uuid
+          title: Evaluated By
+        held_out_session_count:
+          type: integer
+          title: Held Out Session Count
+        candidate_mean_error_deg:
+          type: string
+          title: Candidate Mean Error Deg
+        baseline_mean_error_deg:
+          type: string
+          title: Baseline Mean Error Deg
+        passed_gate:
+          type: boolean
+          title: Passed Gate
+        evaluated_at:
+          type: string
+          format: date-time
+          title: Evaluated At
+        notes:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Notes
+      type: object
+      required:
+      - id
+      - candidate_model_id
+      - baseline_model_id
+      - evaluated_by
+      - held_out_session_count
+      - candidate_mean_error_deg
+      - baseline_mean_error_deg
+      - passed_gate
+      - evaluated_at
+      - notes
+      title: EvaluationRead
+    GloveCreate:
+      properties:
+        device_code:
+          type: string
+          maxLength: 64
+          minLength: 2
+          title: Device Code
+          examples:
+          - GLOVE-XIAO-02
+        name:
+          type: string
+          maxLength: 120
+          minLength: 2
+          title: Name
+          examples:
+          - 'DexMimic Right-Hand Glove #2'
+        mcu_model:
+          type: string
+          maxLength: 64
+          title: Mcu Model
+          default: Seeed XIAO ESP32C3
+        hand_side:
+          type: string
+          enum:
+          - right
+          - left
+          title: Hand Side
+          default: right
+        mac_address:
+          anyOf:
+          - type: string
+            pattern: ^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$
+          - type: 'null'
+          title: Mac Address
+          examples:
+          - AA:BB:CC:DD:EE:02
+        firmware_version:
+          type: string
+          maxLength: 32
+          title: Firmware Version
+          default: 0.1.0
+        power_mode:
+          type: string
+          enum:
+          - option_a_usbc
+          - option_b_lipo
+          title: Power Mode
+          default: option_a_usbc
+        vdd_volts:
+          anyOf:
+          - type: number
+            maximum: 5.5
+            exclusiveMinimum: 0.0
+          - type: string
+          title: Vdd Volts
+          default: '3.300'
+        pullup_ohms:
+          anyOf:
+          - type: number
+            exclusiveMinimum: 0.0
+          - type: string
+          title: Pullup Ohms
+          default: '22000.0'
+        adc_gain_fs_volts:
+          anyOf:
+          - type: number
+          - type: string
+          title: Adc Gain Fs Volts
+          default: '4.096'
+        adc_sample_rate_sps:
+          type: integer
+          title: Adc Sample Rate Sps
+          default: 860
+        open_fault_volts:
+          anyOf:
+          - type: number
+            exclusiveMinimum: 0.0
+          - type: string
+          title: Open Fault Volts
+          default: '3.150'
+        short_fault_volts:
+          anyOf:
+          - type: number
+            minimum: 0.0
+          - type: string
+          title: Short Fault Volts
+          default: '0.200'
+        rc_filter_cap_nf:
+          anyOf:
+          - type: number
+            exclusiveMinimum: 0.0
+          - type: string
+          title: Rc Filter Cap Nf
+          default: '100.0'
+      type: object
+      required:
+      - device_code
+      - name
+      title: GloveCreate
+    GloveRead:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        device_code:
+          type: string
+          title: Device Code
+        name:
+          type: string
+          title: Name
+        mcu_model:
+          type: string
+          title: Mcu Model
+        hand_side:
+          type: string
+          title: Hand Side
+        mac_address:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Mac Address
+        firmware_version:
+          type: string
+          title: Firmware Version
+        power_mode:
+          type: string
+          title: Power Mode
+        vdd_volts:
+          type: string
+          title: Vdd Volts
+        pullup_ohms:
+          type: string
+          title: Pullup Ohms
+        adc_gain_fs_volts:
+          type: string
+          title: Adc Gain Fs Volts
+        adc_sample_rate_sps:
+          type: integer
+          title: Adc Sample Rate Sps
+        open_fault_volts:
+          type: string
+          title: Open Fault Volts
+        short_fault_volts:
+          type: string
+          title: Short Fault Volts
+        rc_filter_cap_nf:
+          type: string
+          title: Rc Filter Cap Nf
+        is_active:
+          type: boolean
+          title: Is Active
+        registered_by:
+          type: string
+          format: uuid
+          title: Registered By
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - id
+      - device_code
+      - name
+      - mcu_model
+      - hand_side
+      - mac_address
+      - firmware_version
+      - power_mode
+      - vdd_volts
+      - pullup_ohms
+      - adc_gain_fs_volts
+      - adc_sample_rate_sps
+      - open_fault_volts
+      - short_fault_volts
+      - rc_filter_cap_nf
+      - is_active
+      - registered_by
+      - created_at
+      title: GloveRead
+    GloveUpdate:
+      properties:
+        name:
+          anyOf:
+          - type: string
+            maxLength: 120
+            minLength: 2
+          - type: 'null'
+          title: Name
+        firmware_version:
+          anyOf:
+          - type: string
+            maxLength: 32
+          - type: 'null'
+          title: Firmware Version
+        power_mode:
+          anyOf:
+          - type: string
+            enum:
+            - option_a_usbc
+            - option_b_lipo
+          - type: 'null'
+          title: Power Mode
+        vdd_volts:
+          anyOf:
+          - type: number
+            maximum: 5.5
+            exclusiveMinimum: 0.0
+          - type: string
+          - type: 'null'
+          title: Vdd Volts
+        pullup_ohms:
+          anyOf:
+          - type: number
+            exclusiveMinimum: 0.0
+          - type: string
+          - type: 'null'
+          title: Pullup Ohms
+        adc_gain_fs_volts:
+          anyOf:
+          - type: number
+          - type: string
+          - type: 'null'
+          title: Adc Gain Fs Volts
+        adc_sample_rate_sps:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Adc Sample Rate Sps
+        open_fault_volts:
+          anyOf:
+          - type: number
+            exclusiveMinimum: 0.0
+          - type: string
+          - type: 'null'
+          title: Open Fault Volts
+        short_fault_volts:
+          anyOf:
+          - type: number
+            minimum: 0.0
+          - type: string
+          - type: 'null'
+          title: Short Fault Volts
+        rc_filter_cap_nf:
+          anyOf:
+          - type: number
+            exclusiveMinimum: 0.0
+          - type: string
+          - type: 'null'
+          title: Rc Filter Cap Nf
+        is_active:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Is Active
+      type: object
+      title: GloveUpdate
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    HandCreate:
+      properties:
+        device_code:
+          type: string
+          maxLength: 64
+          minLength: 2
+          title: Device Code
+          examples:
+          - HAND-S3-02
+        name:
+          type: string
+          maxLength: 120
+          minLength: 2
+          title: Name
+          examples:
+          - 'DexMimic Tendon Hand #2'
+        mcu_model:
+          type: string
+          maxLength: 64
+          title: Mcu Model
+          default: Waveshare ESP32-S3 16MB
+        servo_brand:
+          type: string
+          enum:
+          - feetech
+          - dynamixel
+          title: Servo Brand
+          default: feetech
+        servo_model:
+          type: string
+          maxLength: 64
+          minLength: 2
+          title: Servo Model
+          examples:
+          - Feetech STS3215
+        mac_address:
+          anyOf:
+          - type: string
+            pattern: ^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$
+          - type: 'null'
+          title: Mac Address
+          examples:
+          - AA:BB:CC:DD:FF:02
+        firmware_version:
+          type: string
+          maxLength: 32
+          title: Firmware Version
+          default: 0.1.0
+        wireless_protocol:
+          type: string
+          enum:
+          - esp_now
+          - ble
+          title: Wireless Protocol
+          default: esp_now
+        max_angle_deg:
+          anyOf:
+          - type: number
+            maximum: 180.0
+            exclusiveMinimum: 0.0
+          - type: string
+          title: Max Angle Deg
+          default: '80.00'
+        max_speed_deg_s:
+          anyOf:
+          - type: number
+            exclusiveMinimum: 0.0
+          - type: string
+          title: Max Speed Deg S
+          default: '120.00'
+        max_current_ma:
+          anyOf:
+          - type: number
+            exclusiveMinimum: 0.0
+          - type: string
+          title: Max Current Ma
+          default: '800.00'
+        contact_current_threshold_ma:
+          anyOf:
+          - type: number
+            exclusiveMinimum: 0.0
+          - type: string
+          title: Contact Current Threshold Ma
+          default: '500.00'
+        link_loss_timeout_ms:
+          type: integer
+          exclusiveMinimum: 0.0
+          title: Link Loss Timeout Ms
+          default: 150
+      type: object
+      required:
+      - device_code
+      - name
+      - servo_model
+      title: HandCreate
+    HandRead:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        device_code:
+          type: string
+          title: Device Code
+        name:
+          type: string
+          title: Name
+        mcu_model:
+          type: string
+          title: Mcu Model
+        servo_brand:
+          type: string
+          title: Servo Brand
+        servo_model:
+          type: string
+          title: Servo Model
+        mac_address:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Mac Address
+        firmware_version:
+          type: string
+          title: Firmware Version
+        wireless_protocol:
+          type: string
+          title: Wireless Protocol
+        max_angle_deg:
+          type: string
+          title: Max Angle Deg
+        max_speed_deg_s:
+          type: string
+          title: Max Speed Deg S
+        max_current_ma:
+          type: string
+          title: Max Current Ma
+        contact_current_threshold_ma:
+          type: string
+          title: Contact Current Threshold Ma
+        link_loss_timeout_ms:
+          type: integer
+          title: Link Loss Timeout Ms
+        is_active:
+          type: boolean
+          title: Is Active
+        registered_by:
+          type: string
+          format: uuid
+          title: Registered By
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - id
+      - device_code
+      - name
+      - mcu_model
+      - servo_brand
+      - servo_model
+      - mac_address
+      - firmware_version
+      - wireless_protocol
+      - max_angle_deg
+      - max_speed_deg_s
+      - max_current_ma
+      - contact_current_threshold_ma
+      - link_loss_timeout_ms
+      - is_active
+      - registered_by
+      - created_at
+      title: HandRead
+    HandUpdate:
+      properties:
+        name:
+          anyOf:
+          - type: string
+            maxLength: 120
+            minLength: 2
+          - type: 'null'
+          title: Name
+        firmware_version:
+          anyOf:
+          - type: string
+            maxLength: 32
+          - type: 'null'
+          title: Firmware Version
+        wireless_protocol:
+          anyOf:
+          - type: string
+            enum:
+            - esp_now
+            - ble
+          - type: 'null'
+          title: Wireless Protocol
+        max_angle_deg:
+          anyOf:
+          - type: number
+            maximum: 180.0
+            exclusiveMinimum: 0.0
+          - type: string
+          - type: 'null'
+          title: Max Angle Deg
+        max_speed_deg_s:
+          anyOf:
+          - type: number
+            exclusiveMinimum: 0.0
+          - type: string
+          - type: 'null'
+          title: Max Speed Deg S
+        max_current_ma:
+          anyOf:
+          - type: number
+            exclusiveMinimum: 0.0
+          - type: string
+          - type: 'null'
+          title: Max Current Ma
+        contact_current_threshold_ma:
+          anyOf:
+          - type: number
+            exclusiveMinimum: 0.0
+          - type: string
+          - type: 'null'
+          title: Contact Current Threshold Ma
+        link_loss_timeout_ms:
+          anyOf:
+          - type: integer
+            exclusiveMinimum: 0.0
+          - type: 'null'
+          title: Link Loss Timeout Ms
+        is_active:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Is Active
+      type: object
+      title: HandUpdate
+    LoginRequest:
+      properties:
+        email:
+          type: string
+          format: email
+          title: Email
+          examples:
+          - researcher@dexmimic.io
+        password:
+          type: string
+          maxLength: 128
+          minLength: 1
+          title: Password
+          examples:
+          - Researcher123!
+      type: object
+      required:
+      - email
+      - password
+      title: LoginRequest
+    ModelCreate:
+      properties:
+        version_tag:
+          type: string
+          maxLength: 32
+          minLength: 2
+          title: Version Tag
+          examples:
+          - v0.5
+        model_kind:
+          type: string
+          enum:
+          - numerical_baseline
+          - learned_model
+          title: Model Kind
+          default: learned_model
+        architecture:
+          type: string
+          maxLength: 64
+          minLength: 2
+          title: Architecture
+          examples:
+          - mlp_6x32x6_onnx
+        input_dof_count:
+          type: integer
+          maximum: 8.0
+          minimum: 1.0
+          title: Input Dof Count
+          default: 6
+        artifact_format:
+          type: string
+          enum:
+          - builtin
+          - onnx
+          - tflite
+          - json_weights
+          title: Artifact Format
+          default: onnx
+        artifact_uri:
+          anyOf:
+          - type: string
+            maxLength: 512
+          - type: 'null'
+          title: Artifact Uri
+        artifact_sha256:
+          anyOf:
+          - type: string
+            pattern: ^[0-9a-f]{64}$
+          - type: 'null'
+          title: Artifact Sha256
+        latency_budget_ms:
+          anyOf:
+          - type: number
+            exclusiveMinimum: 0.0
+          - type: string
+          title: Latency Budget Ms
+          default: '20.00'
+        status:
+          type: string
+          enum:
+          - candidate
+          - approved
+          - released
+          - rejected
+          - archived
+          title: Status
+          default: candidate
+        is_active:
+          type: boolean
+          title: Is Active
+          default: false
+        training_session_count:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: Training Session Count
+        description:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Description
+      type: object
+      required:
+      - version_tag
+      - architecture
+      title: ModelCreate
+    ModelRead:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        version_tag:
+          type: string
+          title: Version Tag
+        model_kind:
+          type: string
+          title: Model Kind
+        architecture:
+          type: string
+          title: Architecture
+        input_dof_count:
+          type: integer
+          title: Input Dof Count
+        artifact_format:
+          type: string
+          title: Artifact Format
+        artifact_uri:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Artifact Uri
+        artifact_sha256:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Artifact Sha256
+        latency_budget_ms:
+          type: string
+          title: Latency Budget Ms
+        status:
+          type: string
+          title: Status
+        is_active:
+          type: boolean
+          title: Is Active
+        training_session_count:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Training Session Count
+        description:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Description
+        created_by:
+          type: string
+          format: uuid
+          title: Created By
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        released_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Released At
+      type: object
+      required:
+      - id
+      - version_tag
+      - model_kind
+      - architecture
+      - input_dof_count
+      - artifact_format
+      - artifact_uri
+      - artifact_sha256
+      - latency_budget_ms
+      - status
+      - is_active
+      - training_session_count
+      - description
+      - created_by
+      - created_at
+      - released_at
+      title: ModelRead
+    ModelTrainRequest:
+      properties:
+        version_tag:
+          type: string
+          maxLength: 32
+          minLength: 2
+          title: Version Tag
+          examples:
+          - v0.5-candidate
+        architecture:
+          type: string
+          maxLength: 64
+          minLength: 2
+          title: Architecture
+          default: mlp_6x32x6_onnx
+        latency_budget_ms:
+          anyOf:
+          - type: number
+            exclusiveMinimum: 0.0
+          - type: string
+          title: Latency Budget Ms
+          default: '20.00'
+        description:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Description
+      type: object
+      required:
+      - version_tag
+      title: ModelTrainRequest
+    ModelTrainResponse:
+      properties:
+        model:
+          $ref: '#/components/schemas/ModelRead'
+        training_sessions_used:
+          type: integer
+          title: Training Sessions Used
+        adapter_name:
+          type: string
+          title: Adapter Name
+      type: object
+      required:
+      - model
+      - training_sessions_used
+      - adapter_name
+      title: ModelTrainResponse
+    ModelUpdate:
+      properties:
+        architecture:
+          anyOf:
+          - type: string
+            maxLength: 64
+            minLength: 2
+          - type: 'null'
+          title: Architecture
+        artifact_uri:
+          anyOf:
+          - type: string
+            maxLength: 512
+          - type: 'null'
+          title: Artifact Uri
+        artifact_sha256:
+          anyOf:
+          - type: string
+            pattern: ^[0-9a-f]{64}$
+          - type: 'null'
+          title: Artifact Sha256
+        latency_budget_ms:
+          anyOf:
+          - type: number
+            exclusiveMinimum: 0.0
+          - type: string
+          - type: 'null'
+          title: Latency Budget Ms
+        status:
+          anyOf:
+          - type: string
+            enum:
+            - candidate
+            - approved
+            - released
+            - rejected
+            - archived
+          - type: 'null'
+          title: Status
+        is_active:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Is Active
+        description:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Description
+      type: object
+      title: ModelUpdate
+    RegisterRequest:
+      properties:
+        email:
+          type: string
+          format: email
+          title: Email
+          examples:
+          - operator2@dexmimic.io
+        full_name:
+          type: string
+          maxLength: 120
+          minLength: 2
+          title: Full Name
+          examples:
+          - Dmytro Hontarenko
+        password:
+          type: string
+          maxLength: 128
+          minLength: 8
+          title: Password
+          examples:
+          - StrongPass123!
+      type: object
+      required:
+      - email
+      - full_name
+      - password
+      title: RegisterRequest
+    RoleRead:
+      properties:
+        id:
+          type: integer
+          title: Id
+        name:
+          type: string
+          enum:
+          - operator
+          - researcher
+          - maintainer
+          title: Name
+        description:
+          type: string
+          title: Description
+      type: object
+      required:
+      - id
+      - name
+      - description
+      title: RoleRead
+    SessionCreate:
+      properties:
+        glove_id:
+          type: string
+          format: uuid
+          title: Glove Id
+        hand_id:
+          type: string
+          format: uuid
+          title: Hand Id
+        calibration_id:
+          type: string
+          format: uuid
+          title: Calibration Id
+        model_id:
+          type: string
+          format: uuid
+          title: Model Id
+        title:
+          type: string
+          maxLength: 160
+          minLength: 2
+          title: Title
+          examples:
+          - 'Power Grasp Trial #04'
+        sampling_rate_hz:
+          type: integer
+          maximum: 860.0
+          minimum: 1.0
+          title: Sampling Rate Hz
+          default: 50
+        dataset_split:
+          type: string
+          enum:
+          - unassigned
+          - train
+          - held_out
+          title: Dataset Split
+          default: unassigned
+        status:
+          type: string
+          enum:
+          - valid
+          - failed_excluded
+          title: Status
+          default: valid
+        exclusion_reason:
+          anyOf:
+          - type: string
+            enum:
+            - operator_flagged
+            - replay_error_exceeded
+            - hardware_fault
+          - type: 'null'
+          title: Exclusion Reason
+        started_at:
+          type: string
+          format: date-time
+          title: Started At
+        ended_at:
+          type: string
+          format: date-time
+          title: Ended At
+        notes:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Notes
+      type: object
+      required:
+      - glove_id
+      - hand_id
+      - calibration_id
+      - model_id
+      - title
+      - started_at
+      - ended_at
+      title: SessionCreate
+    SessionDetailRead:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        operator_id:
+          type: string
+          format: uuid
+          title: Operator Id
+        glove_id:
+          type: string
+          format: uuid
+          title: Glove Id
+        hand_id:
+          type: string
+          format: uuid
+          title: Hand Id
+        calibration_id:
+          type: string
+          format: uuid
+          title: Calibration Id
+        model_id:
+          type: string
+          format: uuid
+          title: Model Id
+        title:
+          type: string
+          title: Title
+        sampling_rate_hz:
+          type: integer
+          title: Sampling Rate Hz
+        dataset_split:
+          type: string
+          title: Dataset Split
+        status:
+          type: string
+          title: Status
+        exclusion_reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Exclusion Reason
+        started_at:
+          type: string
+          format: date-time
+          title: Started At
+        ended_at:
+          type: string
+          format: date-time
+          title: Ended At
+        duration_sec:
+          type: number
+          title: Duration Sec
+        notes:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Notes
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        sample_count:
+          type: integer
+          title: Sample Count
+          default: 0
+        mean_replay_error_deg:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Mean Replay Error Deg
+        max_replay_error_deg:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Max Replay Error Deg
+        mean_servo_current_ma:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Mean Servo Current Ma
+        events:
+          items:
+            $ref: '#/components/schemas/SessionEventRead'
+          type: array
+          title: Events
+        summary:
+          anyOf:
+          - $ref: '#/components/schemas/EpisodeSummaryRead'
+          - type: 'null'
+      type: object
+      required:
+      - id
+      - operator_id
+      - glove_id
+      - hand_id
+      - calibration_id
+      - model_id
+      - title
+      - sampling_rate_hz
+      - dataset_split
+      - status
+      - exclusion_reason
+      - started_at
+      - ended_at
+      - duration_sec
+      - notes
+      - created_at
+      title: SessionDetailRead
+    SessionEventCreate:
+      properties:
+        channel_id:
+          anyOf:
+          - type: integer
+            maximum: 8.0
+            minimum: 1.0
+          - type: 'null'
+          title: Channel Id
+        event_type:
+          type: string
+          enum:
+          - fallback_interval
+          - wireless_drop
+          - contact_halt
+          - angle_clamped
+          - sensor_open_circuit
+          - sensor_short_fault
+          title: Event Type
+        occurred_at:
+          type: string
+          format: date-time
+          title: Occurred At
+        resolved_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Resolved At
+        measured_value:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Measured Value
+        details:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Details
+      type: object
+      required:
+      - event_type
+      - occurred_at
+      title: SessionEventCreate
+    SessionEventRead:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        session_id:
+          type: string
+          format: uuid
+          title: Session Id
+        channel_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Channel Id
+        event_type:
+          type: string
+          title: Event Type
+        occurred_at:
+          type: string
+          format: date-time
+          title: Occurred At
+        resolved_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Resolved At
+        measured_value:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Measured Value
+        details:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Details
+      type: object
+      required:
+      - id
+      - session_id
+      - channel_id
+      - event_type
+      - occurred_at
+      - resolved_at
+      - measured_value
+      - details
+      title: SessionEventRead
+    SessionRead:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        operator_id:
+          type: string
+          format: uuid
+          title: Operator Id
+        glove_id:
+          type: string
+          format: uuid
+          title: Glove Id
+        hand_id:
+          type: string
+          format: uuid
+          title: Hand Id
+        calibration_id:
+          type: string
+          format: uuid
+          title: Calibration Id
+        model_id:
+          type: string
+          format: uuid
+          title: Model Id
+        title:
+          type: string
+          title: Title
+        sampling_rate_hz:
+          type: integer
+          title: Sampling Rate Hz
+        dataset_split:
+          type: string
+          title: Dataset Split
+        status:
+          type: string
+          title: Status
+        exclusion_reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Exclusion Reason
+        started_at:
+          type: string
+          format: date-time
+          title: Started At
+        ended_at:
+          type: string
+          format: date-time
+          title: Ended At
+        duration_sec:
+          type: number
+          title: Duration Sec
+        notes:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Notes
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        sample_count:
+          type: integer
+          title: Sample Count
+          default: 0
+        mean_replay_error_deg:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Mean Replay Error Deg
+        max_replay_error_deg:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Max Replay Error Deg
+        mean_servo_current_ma:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Mean Servo Current Ma
+      type: object
+      required:
+      - id
+      - operator_id
+      - glove_id
+      - hand_id
+      - calibration_id
+      - model_id
+      - title
+      - sampling_rate_hz
+      - dataset_split
+      - status
+      - exclusion_reason
+      - started_at
+      - ended_at
+      - duration_sec
+      - notes
+      - created_at
+      title: SessionRead
+    SessionReplayErrorReport:
+      properties:
+        session_id:
+          type: string
+          format: uuid
+          title: Session Id
+        tolerance_deg:
+          type: number
+          title: Tolerance Deg
+        exceeds_tolerance:
+          type: boolean
+          title: Exceeds Tolerance
+        total_samples:
+          type: integer
+          title: Total Samples
+        overall_mean_replay_error_deg:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Overall Mean Replay Error Deg
+        overall_max_replay_error_deg:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Overall Max Replay Error Deg
+        per_channel:
+          items:
+            $ref: '#/components/schemas/DofReplayError'
+          type: array
+          title: Per Channel
+      type: object
+      required:
+      - session_id
+      - tolerance_deg
+      - exceeds_tolerance
+      - total_samples
+      - overall_mean_replay_error_deg
+      - overall_max_replay_error_deg
+      - per_channel
+      title: SessionReplayErrorReport
+    SessionUpdate:
+      properties:
+        title:
+          anyOf:
+          - type: string
+            maxLength: 160
+            minLength: 2
+          - type: 'null'
+          title: Title
+        dataset_split:
+          anyOf:
+          - type: string
+            enum:
+            - unassigned
+            - train
+            - held_out
+          - type: 'null'
+          title: Dataset Split
+        status:
+          anyOf:
+          - type: string
+            enum:
+            - valid
+            - failed_excluded
+          - type: 'null'
+          title: Status
+        exclusion_reason:
+          anyOf:
+          - type: string
+            enum:
+            - operator_flagged
+            - replay_error_exceeded
+            - hardware_fault
+          - type: 'null'
+          title: Exclusion Reason
+        notes:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Notes
+      type: object
+      title: SessionUpdate
+    TelemetryBatchCreate:
+      properties:
+        samples:
+          items:
+            $ref: '#/components/schemas/TelemetrySampleIn'
+          type: array
+          maxItems: 10000
+          minItems: 1
+          title: Samples
+      type: object
+      required:
+      - samples
+      title: TelemetryBatchCreate
+    TelemetryBatchResponse:
+      properties:
+        session_id:
+          type: string
+          format: uuid
+          title: Session Id
+        inserted_count:
+          type: integer
+          title: Inserted Count
+        batch_mean_replay_error_deg:
+          type: number
+          title: Batch Mean Replay Error Deg
+        detected_fault_samples:
+          type: integer
+          title: Detected Fault Samples
+        auto_flagged_excluded:
+          type: boolean
+          title: Auto Flagged Excluded
+      type: object
+      required:
+      - session_id
+      - inserted_count
+      - batch_mean_replay_error_deg
+      - detected_fault_samples
+      - auto_flagged_excluded
+      title: TelemetryBatchResponse
+    TelemetrySampleIn:
+      properties:
+        recorded_at:
+          type: string
+          format: date-time
+          title: Recorded At
+        channel_id:
+          type: integer
+          maximum: 8.0
+          minimum: 1.0
+          title: Channel Id
+        glove_adc_raw:
+          type: integer
+          maximum: 32767.0
+          minimum: 0.0
+          title: Glove Adc Raw
+          examples:
+          - 17731
+        glove_calibrated_norm:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+          title: Glove Calibrated Norm
+          examples:
+          - 0.52
+        target_angle_deg:
+          type: number
+          maximum: 180.0
+          minimum: 0.0
+          title: Target Angle Deg
+          examples:
+          - 45.0
+        actual_angle_deg:
+          type: number
+          maximum: 180.0
+          minimum: 0.0
+          title: Actual Angle Deg
+          examples:
+          - 42.5
+        servo_current_ma:
+          type: number
+          minimum: 0.0
+          title: Servo Current Ma
+          examples:
+          - 185.0
+        servo_load_pct:
+          type: number
+          maximum: 100.0
+          minimum: -100.0
+          title: Servo Load Pct
+          examples:
+          - 22.5
+      type: object
+      required:
+      - recorded_at
+      - channel_id
+      - glove_adc_raw
+      - glove_calibrated_norm
+      - target_angle_deg
+      - actual_angle_deg
+      - servo_current_ma
+      - servo_load_pct
+      title: TelemetrySampleIn
+    TelemetrySampleRead:
+      properties:
+        recorded_at:
+          type: string
+          format: date-time
+          title: Recorded At
+        session_id:
+          type: string
+          format: uuid
+          title: Session Id
+        channel_id:
+          type: integer
+          title: Channel Id
+        glove_adc_raw:
+          type: integer
+          title: Glove Adc Raw
+        glove_voltage_v:
+          type: number
+          title: Glove Voltage V
+        glove_resistance_ohm:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Glove Resistance Ohm
+        sensor_status:
+          type: string
+          title: Sensor Status
+        glove_calibrated_norm:
+          type: number
+          title: Glove Calibrated Norm
+        target_angle_deg:
+          type: number
+          title: Target Angle Deg
+        actual_angle_deg:
+          type: number
+          title: Actual Angle Deg
+        replay_error_deg:
+          type: number
+          title: Replay Error Deg
+        servo_current_ma:
+          type: number
+          title: Servo Current Ma
+        servo_load_pct:
+          type: number
+          title: Servo Load Pct
+      type: object
+      required:
+      - recorded_at
+      - session_id
+      - channel_id
+      - glove_adc_raw
+      - glove_voltage_v
+      - glove_resistance_ohm
+      - sensor_status
+      - glove_calibrated_norm
+      - target_angle_deg
+      - actual_angle_deg
+      - replay_error_deg
+      - servo_current_ma
+      - servo_load_pct
+      title: TelemetrySampleRead
+    TokenResponse:
+      properties:
+        access_token:
+          type: string
+          title: Access Token
+        token_type:
+          type: string
+          title: Token Type
+          default: bearer
+        expires_in:
+          type: integer
+          title: Expires In
+        role:
+          type: string
+          title: Role
+      type: object
+      required:
+      - access_token
+      - expires_in
+      - role
+      title: TokenResponse
+    UserCreate:
+      properties:
+        email:
+          type: string
+          format: email
+          title: Email
+        full_name:
+          type: string
+          maxLength: 120
+          minLength: 2
+          title: Full Name
+        password:
+          type: string
+          maxLength: 128
+          minLength: 8
+          title: Password
+        role_name:
+          type: string
+          enum:
+          - operator
+          - researcher
+          - maintainer
+          title: Role Name
+          default: operator
+      type: object
+      required:
+      - email
+      - full_name
+      - password
+      title: UserCreate
+    UserRead:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        email:
+          type: string
+          format: email
+          title: Email
+        full_name:
+          type: string
+          title: Full Name
+        is_active:
+          type: boolean
+          title: Is Active
+        role:
+          $ref: '#/components/schemas/RoleRead'
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+      type: object
+      required:
+      - id
+      - email
+      - full_name
+      - is_active
+      - role
+      - created_at
+      - updated_at
+      title: UserRead
+    UserUpdate:
+      properties:
+        full_name:
+          anyOf:
+          - type: string
+            maxLength: 120
+            minLength: 2
+          - type: 'null'
+          title: Full Name
+        role_name:
+          anyOf:
+          - type: string
+            enum:
+            - operator
+            - researcher
+            - maintainer
+          - type: 'null'
+          title: Role Name
+        is_active:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Is Active
+        password:
+          anyOf:
+          - type: string
+            maxLength: 128
+            minLength: 8
+          - type: 'null'
+          title: Password
+      type: object
+      title: UserUpdate
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
+  securitySchemes:
+    HTTPBearer:
+      type: http
+      scheme: bearer

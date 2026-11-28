@@ -1,0 +1,107 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" type="device">
+  <diagram id="dexmimic-er-diagram" name="ER Diagram — DexMimic (3NF)">
+    <mxGraphModel dx="1422" dy="798" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="2050" pageHeight="1340" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="er_role" value="&lt;div style=&quot;background:#334155;color:#ffffff;font-weight:bold;padding:5px 8px;text-align:center;font-size:12px;&quot;&gt;ROLE&lt;/div&gt;&lt;div style=&quot;padding:6px 10px;text-align:left;font-size:11px;line-height:1.45;color:#0f172a;&quot;&gt;&lt;u&gt;id&lt;/u&gt; (PK)&lt;br/&gt;name (UQ: operator|researcher|maintainer)&lt;br/&gt;description&lt;/div&gt;" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;verticalAlign=top;fillColor=#ffffff;strokeColor=#334155;strokeWidth=1.6;overflow=fill;" vertex="1" parent="1">
+          <mxGeometry x="40" y="50" width="270" height="102" as="geometry" />
+        </mxCell>
+        <mxCell id="er_user" value="&lt;div style=&quot;background:#1e3a8a;color:#ffffff;font-weight:bold;padding:5px 8px;text-align:center;font-size:12px;&quot;&gt;USER&lt;/div&gt;&lt;div style=&quot;padding:6px 10px;text-align:left;font-size:11px;line-height:1.45;color:#0f172a;&quot;&gt;&lt;u&gt;id&lt;/u&gt; (PK)&lt;br/&gt;role_id (FK)&lt;br/&gt;email (UQ)&lt;br/&gt;full_name&lt;br/&gt;password_hash (Argon2id)&lt;br/&gt;is_active&lt;br/&gt;created_at, updated_at&lt;/div&gt;" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;verticalAlign=top;fillColor=#ffffff;strokeColor=#1e3a8a;strokeWidth=1.6;overflow=fill;" vertex="1" parent="1">
+          <mxGeometry x="390" y="40" width="270" height="182" as="geometry" />
+        </mxCell>
+        <mxCell id="er_glove" value="&lt;div style=&quot;background:#0f766e;color:#ffffff;font-weight:bold;padding:5px 8px;text-align:center;font-size:12px;&quot;&gt;GLOVE_DEVICE&lt;/div&gt;&lt;div style=&quot;padding:6px 10px;text-align:left;font-size:11px;line-height:1.45;color:#0f172a;&quot;&gt;&lt;u&gt;id&lt;/u&gt; (PK)&lt;br/&gt;device_code (UQ), name, hand_side&lt;br/&gt;mcu_model (XIAO ESP32C3), power_mode&lt;br/&gt;vdd_volts (3.3V), pullup_ohms (22k)&lt;br/&gt;adc_gain_fs_volts (4.096V), sps (860)&lt;br/&gt;open_fault_v (3.15V), short_fault_v (0.20V)&lt;br/&gt;rc_filter_cap_nf (100nF), registered_by (FK)&lt;/div&gt;" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;verticalAlign=top;fillColor=#ffffff;strokeColor=#0f766e;strokeWidth=1.6;overflow=fill;" vertex="1" parent="1">
+          <mxGeometry x="760" y="30" width="310" height="182" as="geometry" />
+        </mxCell>
+        <mxCell id="er_hand" value="&lt;div style=&quot;background:#0f766e;color:#ffffff;font-weight:bold;padding:5px 8px;text-align:center;font-size:12px;&quot;&gt;HAND_DEVICE&lt;/div&gt;&lt;div style=&quot;padding:6px 10px;text-align:left;font-size:11px;line-height:1.45;color:#0f172a;&quot;&gt;&lt;u&gt;id&lt;/u&gt; (PK)&lt;br/&gt;device_code (UQ), name&lt;br/&gt;mcu_model (ESP32-S3), wireless_protocol&lt;br/&gt;servo_brand (feetech|dynamixel), model&lt;br/&gt;max_angle_deg, max_speed_deg_s&lt;br/&gt;max_current_ma, contact_threshold_ma&lt;br/&gt;link_loss_timeout_ms, registered_by (FK)&lt;/div&gt;" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;verticalAlign=top;fillColor=#ffffff;strokeColor=#0f766e;strokeWidth=1.6;overflow=fill;" vertex="1" parent="1">
+          <mxGeometry x="1170" y="30" width="310" height="182" as="geometry" />
+        </mxCell>
+        <mxCell id="er_dof" value="&lt;div style=&quot;background:#334155;color:#ffffff;font-weight:bold;padding:5px 8px;text-align:center;font-size:12px;&quot;&gt;DOF_CHANNEL (Lookup)&lt;/div&gt;&lt;div style=&quot;padding:6px 10px;text-align:left;font-size:11px;line-height:1.45;color:#0f172a;&quot;&gt;&lt;u&gt;id&lt;/u&gt; (PK: 1..8)&lt;br/&gt;code (UQ)&lt;br/&gt;display_name&lt;br/&gt;anatomical_joint&lt;br/&gt;adc_i2c_address (0x48|0x49) [UQ]&lt;br/&gt;adc_pin (0..3) [UQ]&lt;br/&gt;is_active (6 active + 2 spare)&lt;/div&gt;" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;verticalAlign=top;fillColor=#ffffff;strokeColor=#334155;strokeWidth=1.6;overflow=fill;" vertex="1" parent="1">
+          <mxGeometry x="1590" y="30" width="300" height="182" as="geometry" />
+        </mxCell>
+        <mxCell id="er_eval" value="&lt;div style=&quot;background:#6d28d9;color:#ffffff;font-weight:bold;padding:5px 8px;text-align:center;font-size:12px;&quot;&gt;MODEL_EVALUATION&lt;/div&gt;&lt;div style=&quot;padding:6px 10px;text-align:left;font-size:11px;line-height:1.45;color:#0f172a;&quot;&gt;&lt;u&gt;id&lt;/u&gt; (PK)&lt;br/&gt;candidate_model_id (FK)&lt;br/&gt;baseline_model_id (FK)&lt;br/&gt;evaluated_by (FK)&lt;br/&gt;held_out_session_count&lt;br/&gt;candidate_mean_error_deg&lt;br/&gt;baseline_mean_error_deg&lt;br/&gt;passed_gate (BR-I-02: cand &amp;lt;= base)&lt;/div&gt;" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;verticalAlign=top;fillColor=#ffffff;strokeColor=#6d28d9;strokeWidth=1.6;overflow=fill;" vertex="1" parent="1">
+          <mxGeometry x="40" y="410" width="290" height="202" as="geometry" />
+        </mxCell>
+        <mxCell id="er_model" value="&lt;div style=&quot;background:#6d28d9;color:#ffffff;font-weight:bold;padding:5px 8px;text-align:center;font-size:12px;&quot;&gt;TRANSLATION_MODEL&lt;/div&gt;&lt;div style=&quot;padding:6px 10px;text-align:left;font-size:11px;line-height:1.45;color:#0f172a;&quot;&gt;&lt;u&gt;id&lt;/u&gt; (PK)&lt;br/&gt;version_tag (UQ), model_kind&lt;br/&gt;architecture, input_dof_count&lt;br/&gt;artifact_format, artifact_uri, sha256&lt;br/&gt;latency_budget_ms&lt;br/&gt;status, is_active (single active UQ)&lt;br/&gt;created_by (FK), released_at&lt;/div&gt;" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;verticalAlign=top;fillColor=#ffffff;strokeColor=#6d28d9;strokeWidth=1.6;overflow=fill;" vertex="1" parent="1">
+          <mxGeometry x="410" y="410" width="295" height="182" as="geometry" />
+        </mxCell>
+        <mxCell id="er_cal" value="&lt;div style=&quot;background:#1d4ed8;color:#ffffff;font-weight:bold;padding:5px 8px;text-align:center;font-size:12px;&quot;&gt;CALIBRATION_PROFILE&lt;/div&gt;&lt;div style=&quot;padding:6px 10px;text-align:left;font-size:11px;line-height:1.45;color:#0f172a;&quot;&gt;&lt;u&gt;id&lt;/u&gt; (PK)&lt;br/&gt;operator_id (FK)&lt;br/&gt;glove_id (FK)&lt;br/&gt;profile_name&lt;br/&gt;calibration_version (UQ per op+glove)&lt;br/&gt;notes, calibrated_at&lt;/div&gt;" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;verticalAlign=top;fillColor=#ffffff;strokeColor=#1d4ed8;strokeWidth=1.6;overflow=fill;" vertex="1" parent="1">
+          <mxGeometry x="840" y="420" width="295" height="162" as="geometry" />
+        </mxCell>
+        <mxCell id="er_cal_ch" value="&lt;div style=&quot;background:#1d4ed8;color:#ffffff;font-weight:bold;padding:5px 8px;text-align:center;font-size:12px;&quot;&gt;CALIBRATION_CHANNEL_PARAM&lt;/div&gt;&lt;div style=&quot;padding:6px 10px;text-align:left;font-size:11px;line-height:1.45;color:#0f172a;&quot;&gt;&lt;u&gt;calibration_id&lt;/u&gt; (PK, FK)&lt;br/&gt;&lt;u&gt;channel_id&lt;/u&gt; (PK, FK)&lt;br/&gt;flat_adc_raw (16-bit)&lt;br/&gt;bent_adc_raw (&amp;gt; flat_adc_raw)&lt;br/&gt;min_angle_deg, max_angle_deg&lt;br/&gt;smoothing_alpha (EMA filter)&lt;/div&gt;" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;verticalAlign=top;fillColor=#ffffff;strokeColor=#1d4ed8;strokeWidth=1.6;overflow=fill;" vertex="1" parent="1">
+          <mxGeometry x="1585" y="420" width="305" height="162" as="geometry" />
+        </mxCell>
+        <mxCell id="er_summary" value="&lt;div style=&quot;background:#b45309;color:#ffffff;font-weight:bold;padding:5px 8px;text-align:center;font-size:12px;&quot;&gt;EPISODE_SUMMARY (MF-10)&lt;/div&gt;&lt;div style=&quot;padding:6px 10px;text-align:left;font-size:11px;line-height:1.45;color:#0f172a;&quot;&gt;&lt;u&gt;id&lt;/u&gt; (PK)&lt;br/&gt;session_id (FK, UQ — 1:0..1)&lt;br/&gt;llm_provider, llm_model_name&lt;br/&gt;summary_text (read-only prose)&lt;br/&gt;generated_by (FK), generated_at&lt;/div&gt;" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;verticalAlign=top;fillColor=#ffffff;strokeColor=#b45309;strokeWidth=1.6;overflow=fill;" vertex="1" parent="1">
+          <mxGeometry x="80" y="890" width="295" height="142" as="geometry" />
+        </mxCell>
+        <mxCell id="er_event" value="&lt;div style=&quot;background:#b45309;color:#ffffff;font-weight:bold;padding:5px 8px;text-align:center;font-size:12px;&quot;&gt;SESSION_EVENT&lt;/div&gt;&lt;div style=&quot;padding:6px 10px;text-align:left;font-size:11px;line-height:1.45;color:#0f172a;&quot;&gt;&lt;u&gt;id&lt;/u&gt; (PK)&lt;br/&gt;session_id (FK), channel_id (FK?)&lt;br/&gt;event_type (fallback|drop|halt|clamp|fault)&lt;br/&gt;occurred_at, resolved_at&lt;br/&gt;measured_value, details&lt;/div&gt;" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;verticalAlign=top;fillColor=#ffffff;strokeColor=#b45309;strokeWidth=1.6;overflow=fill;" vertex="1" parent="1">
+          <mxGeometry x="470" y="890" width="315" height="142" as="geometry" />
+        </mxCell>
+        <mxCell id="er_session" value="&lt;div style=&quot;background:#0369a1;color:#ffffff;font-weight:bold;padding:5px 8px;text-align:center;font-size:12px;&quot;&gt;DEMONSTRATION_SESSION&lt;/div&gt;&lt;div style=&quot;padding:6px 10px;text-align:left;font-size:11px;line-height:1.45;color:#0f172a;&quot;&gt;&lt;u&gt;id&lt;/u&gt; (PK)&lt;br/&gt;operator_id (FK), glove_id (FK), hand_id (FK)&lt;br/&gt;calibration_id (FK), model_id (FK)&lt;br/&gt;title, sampling_rate_hz&lt;br/&gt;dataset_split (unassigned|train|held_out)&lt;br/&gt;status (valid|failed_excluded), exclusion_reason&lt;br/&gt;started_at, ended_at, notes&lt;/div&gt;" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;verticalAlign=top;fillColor=#ffffff;strokeColor=#0369a1;strokeWidth=1.6;overflow=fill;" vertex="1" parent="1">
+          <mxGeometry x="910" y="850" width="345" height="182" as="geometry" />
+        </mxCell>
+        <mxCell id="er_telem" value="&lt;div style=&quot;background:#0284c7;color:#ffffff;font-weight:bold;padding:5px 8px;text-align:center;font-size:12px;&quot;&gt;TELEMETRY_SAMPLE [TimescaleDB Hypertable]&lt;/div&gt;&lt;div style=&quot;padding:6px 10px;text-align:left;font-size:11px;line-height:1.45;color:#0f172a;&quot;&gt;&lt;u&gt;recorded_at&lt;/u&gt; (PK, Time Partition 7d)&lt;br/&gt;&lt;u&gt;session_id&lt;/u&gt; (PK, FK)&lt;br/&gt;&lt;u&gt;channel_id&lt;/u&gt; (PK, FK)&lt;br/&gt;glove_adc_raw (0..32767)&lt;br/&gt;glove_calibrated_norm (0.0..1.0)&lt;br/&gt;target_angle_deg, actual_angle_deg&lt;br/&gt;servo_current_ma, servo_load_pct&lt;/div&gt;" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;verticalAlign=top;fillColor=#f0f9ff;strokeColor=#0284c7;strokeWidth=1.6;overflow=fill;" vertex="1" parent="1">
+          <mxGeometry x="1510" y="850" width="380" height="182" as="geometry" />
+        </mxCell>
+        <mxCell id="e_11" value="1 : N&#10;assigns" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#475569;strokeWidth=1.4;startArrow=ERmandOne;startFill=0;endArrow=ERzeroToMany;endFill=0;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="er_role" target="er_user">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_12" value="1 : N&#10;registers" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#475569;strokeWidth=1.4;startArrow=ERmandOne;startFill=0;endArrow=ERzeroToMany;endFill=0;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="er_user" target="er_glove">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_13" value="1 : N&#10;registers" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#475569;strokeWidth=1.4;startArrow=ERmandOne;startFill=0;endArrow=ERzeroToMany;endFill=0;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="er_user" target="er_hand">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_14" value="1 : N&#10;calibrates" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#475569;strokeWidth=1.4;startArrow=ERmandOne;startFill=0;endArrow=ERzeroToMany;endFill=0;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="er_user" target="er_cal">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_15" value="1 : N&#10;creates" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#475569;strokeWidth=1.4;startArrow=ERmandOne;startFill=0;endArrow=ERzeroToMany;endFill=0;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="er_user" target="er_model">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_16" value="1 : N&#10;operates" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#475569;strokeWidth=1.4;startArrow=ERmandOne;startFill=0;endArrow=ERzeroToMany;endFill=0;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="er_user" target="er_session">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_17" value="1 : N&#10;calibrated by" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#475569;strokeWidth=1.4;startArrow=ERmandOne;startFill=0;endArrow=ERzeroToMany;endFill=0;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="er_glove" target="er_cal">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_18" value="1 : 1..N&#10;defines" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#475569;strokeWidth=1.4;startArrow=ERmandOne;startFill=0;endArrow=ERoneToMany;endFill=0;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="er_cal" target="er_cal_ch">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_19" value="1 : N&#10;parameterizes" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#475569;strokeWidth=1.4;startArrow=ERmandOne;startFill=0;endArrow=ERzeroToMany;endFill=0;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="er_dof" target="er_cal_ch">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_20" value="1 : N&#10;captures" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#475569;strokeWidth=1.4;startArrow=ERmandOne;startFill=0;endArrow=ERzeroToMany;endFill=0;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="er_glove" target="er_session">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_21" value="1 : N&#10;actuates" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#475569;strokeWidth=1.4;startArrow=ERmandOne;startFill=0;endArrow=ERzeroToMany;endFill=0;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="er_hand" target="er_session">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_22" value="1 : N&#10;applied in" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#475569;strokeWidth=1.4;startArrow=ERmandOne;startFill=0;endArrow=ERzeroToMany;endFill=0;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="er_cal" target="er_session">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_23" value="1 : N&#10;translates" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#475569;strokeWidth=1.4;startArrow=ERmandOne;startFill=0;endArrow=ERzeroToMany;endFill=0;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="er_model" target="er_session">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_24" value="1 : N&#10;candidate / baseline" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#475569;strokeWidth=1.4;startArrow=ERmandOne;startFill=0;endArrow=ERzeroToMany;endFill=0;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="er_model" target="er_eval">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_25" value="1 : N&#10;records frames" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#0284c7;strokeWidth=1.4;startArrow=ERmandOne;startFill=0;endArrow=ERzeroToMany;endFill=0;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="er_session" target="er_telem">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_26" value="1 : N&#10;channel readings" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#0284c7;strokeWidth=1.4;startArrow=ERmandOne;startFill=0;endArrow=ERzeroToMany;endFill=0;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="er_dof" target="er_telem">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_27" value="1 : N&#10;logs events" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#475569;strokeWidth=1.4;startArrow=ERmandOne;startFill=0;endArrow=ERzeroToMany;endFill=0;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="er_session" target="er_event">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_28" value="0..1 : N&#10;affects" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#475569;strokeWidth=1.4;startArrow=ERzeroToOne;startFill=0;endArrow=ERzeroToMany;endFill=0;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="er_dof" target="er_event">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_29" value="1 : 0..1&#10;summarized by" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#475569;strokeWidth=1.4;startArrow=ERmandOne;startFill=0;endArrow=ERzeroToOne;endFill=0;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="er_session" target="er_summary">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
