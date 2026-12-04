@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -14,6 +14,8 @@ from app.core.electrical import (
     compute_replay_error,
     volts_to_flex_resistance_ohms,
 )
+from app.core.i18n import negotiate_locale
+from app.models.admin import SystemSetting
 from app.models.session import DemonstrationSession, EpisodeSummary, SessionEvent
 from app.models.user import User
 from app.repositories.session_repo import (
@@ -22,6 +24,7 @@ from app.repositories.session_repo import (
     SessionRepository,
     TelemetryRepository,
 )
+from app.schemas.analytics import AutoSplitRequest, AutoSplitResponse
 from app.schemas.session import (
     DatasetSplit,
     SessionCreate,
@@ -40,14 +43,52 @@ from app.schemas.telemetry import (
     TelemetryBatchResponse,
     TelemetrySampleRead,
 )
-from app.services.adapters import default_episode_summarizer
+from app.services.analytics_service import auto_split_sessions
 from app.services.session_service import (
     build_session_detail_read,
     build_session_read,
     enrich_telemetry_sample,
 )
+from app.services.summarizer_service import DualModeEpisodeSummarizer
 
 router = APIRouter(prefix="/sessions", tags=["Demonstration Sessions, Telemetry & Summaries"])
+
+
+async def _get_runtime_tolerance(db: AsyncSession) -> float:
+    setting = await db.get(SystemSetting, "replay_error_tolerance_deg")
+    if setting is not None:
+        try:
+            return float(setting.value)
+        except ValueError:
+            pass
+    return settings.replay_error_tolerance_deg
+
+
+async def _get_runtime_fault_threshold(db: AsyncSession) -> int:
+    setting = await db.get(SystemSetting, "hardware_fault_exclusion_threshold")
+    if setting is not None:
+        try:
+            return int(setting.value)
+        except ValueError:
+            pass
+    return 5
+
+
+@router.post(
+    "/auto-split",
+    response_model=AutoSplitResponse,
+    summary="Assign unassigned valid sessions to train/held_out splits (skips excluded)",
+)
+async def trigger_auto_split(
+    payload: AutoSplitRequest,
+    current_user: Annotated[User, Depends(require_roles("researcher", "maintainer"))],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> AutoSplitResponse:
+    result = await auto_split_sessions(
+        db, train_ratio=payload.train_ratio, actor_id=current_user.id
+    )
+    await db.commit()
+    return result
 
 
 @router.get(
@@ -218,9 +259,13 @@ async def ingest_telemetry_batch(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found.")
 
     glove = session.glove
+    hand = session.hand
     rows: list[dict[str, object]] = []
+    auto_events: list[SessionEvent] = []
     errors: list[float] = []
     fault_samples = 0
+    contact_threshold_ma = float(hand.contact_current_threshold_ma)
+    max_angle_deg = float(hand.max_angle_deg)
 
     for item in payload.samples:
         if not (session.started_at <= item.recorded_at <= session.ended_at):
@@ -242,6 +287,49 @@ async def ingest_telemetry_batch(
         )
         if sensor_status != "ok":
             fault_samples += 1
+            ev_type = (
+                "sensor_open_circuit" if sensor_status == "open_circuit" else "sensor_short_fault"
+            )
+            auto_events.append(
+                SessionEvent(
+                    session_id=session_id,
+                    channel_id=item.channel_id,
+                    event_type=ev_type,
+                    occurred_at=item.recorded_at,
+                    measured_value=volts,
+                    details=f"Auto-detected {sensor_status} ({volts:.4f} V) on telemetry ingest.",
+                )
+            )
+
+        if item.servo_current_ma > contact_threshold_ma:
+            auto_events.append(
+                SessionEvent(
+                    session_id=session_id,
+                    channel_id=item.channel_id,
+                    event_type="contact_halt",
+                    occurred_at=item.recorded_at,
+                    measured_value=item.servo_current_ma,
+                    details=(
+                        f"Servo current {item.servo_current_ma:.1f} mA exceeded "
+                        f"contact threshold {contact_threshold_ma:.1f} mA (BR-A-01)."
+                    ),
+                )
+            )
+
+        if item.target_angle_deg > max_angle_deg:
+            auto_events.append(
+                SessionEvent(
+                    session_id=session_id,
+                    channel_id=item.channel_id,
+                    event_type="angle_clamped",
+                    occurred_at=item.recorded_at,
+                    measured_value=item.target_angle_deg,
+                    details=(
+                        f"Target {item.target_angle_deg:.2f} deg exceeded "
+                        f"max_angle_deg {max_angle_deg:.2f} deg (BR-C-01)."
+                    ),
+                )
+            )
 
         errors.append(compute_replay_error(item.target_angle_deg, item.actual_angle_deg))
         rows.append(
@@ -259,19 +347,25 @@ async def ingest_telemetry_batch(
         )
 
     inserted_count = await telemetry_repo.bulk_insert(rows)
+    if auto_events:
+        db.add_all(auto_events)
+        await db.flush()
 
-    # Check BR-I-01 automatic replay error tolerance inference over cumulative session telemetry
+    # Check BR-I-01 replay error tolerance & hardware fault exclusion using runtime settings
+    tolerance_deg = await _get_runtime_tolerance(db)
+    fault_threshold = await _get_runtime_fault_threshold(db)
     metrics = (await session_repo.get_metrics_map([session_id])).get(session_id, {})
     overall_mean = metrics.get("mean_replay_error_deg")
     auto_flagged = False
-    if (
-        overall_mean is not None
-        and overall_mean > settings.replay_error_tolerance_deg
-        and session.status == "valid"
-    ):
-        session.status = "failed_excluded"
-        session.exclusion_reason = "replay_error_exceeded"
-        auto_flagged = True
+    if session.status == "valid":
+        if fault_samples >= fault_threshold:
+            session.status = "failed_excluded"
+            session.exclusion_reason = "hardware_fault"
+            auto_flagged = True
+        elif overall_mean is not None and overall_mean > tolerance_deg:
+            session.status = "failed_excluded"
+            session.exclusion_reason = "replay_error_exceeded"
+            auto_flagged = True
 
     await db.commit()
     batch_mean = round(sum(errors) / len(errors), 4)
@@ -328,15 +422,14 @@ async def get_session_replay_error(
     if session is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found.")
 
+    tolerance_deg = await _get_runtime_tolerance(db)
     metrics = (await session_repo.get_metrics_map([session_id])).get(session_id, {})
     per_channel_rows = await TelemetryRepository(db).get_per_channel_replay_error(session_id)
     overall_mean = metrics.get("mean_replay_error_deg")
     return SessionReplayErrorReport(
         session_id=session_id,
-        tolerance_deg=settings.replay_error_tolerance_deg,
-        exceeds_tolerance=(
-            overall_mean is not None and overall_mean > settings.replay_error_tolerance_deg
-        ),
+        tolerance_deg=tolerance_deg,
+        exceeds_tolerance=(overall_mean is not None and overall_mean > tolerance_deg),
         total_samples=int(metrics.get("sample_count", 0)),
         overall_mean_replay_error_deg=overall_mean,
         overall_max_replay_error_deg=metrics.get("max_replay_error_deg"),
@@ -415,6 +508,8 @@ async def create_episode_summary(
     payload: EpisodeSummaryCreate,
     current_user: Annotated[User, Depends(require_roles("researcher", "maintainer"))],
     db: Annotated[AsyncSession, Depends(get_db)],
+    lang: str | None = Query(default=None),
+    accept_language: Annotated[str | None, Header()] = None,
 ) -> EpisodeSummary:
     session_repo = SessionRepository(db)
     summary_repo = EpisodeSummaryRepository(db)
@@ -436,13 +531,19 @@ async def create_episode_summary(
         metrics = (await session_repo.get_metrics_map([session_id])).get(session_id, {})
         duration_sec = (session.ended_at - session.started_at).total_seconds()
         event_counts = dict(Counter(ev.event_type for ev in session.events))
-        generated = await default_episode_summarizer.summarize_episode(
+        locale = negotiate_locale(
+            lang_param=lang,
+            accept_language=accept_language,
+            user_preferred_locale=current_user.preferred_locale,
+        )
+        generated = await DualModeEpisodeSummarizer().summarize_episode(
             session_title=session.title,
             duration_sec=duration_sec,
             mean_error_deg=metrics.get("mean_replay_error_deg"),
             max_error_deg=metrics.get("max_replay_error_deg"),
             status=session.status,
             event_counts=event_counts,
+            locale=locale,
         )
         provider = generated.llm_provider
         model_name = generated.llm_model_name

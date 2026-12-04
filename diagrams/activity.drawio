@@ -1,0 +1,148 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" type="device">
+  <diagram id="dexmimic-activity" name="UML Activity — DexMimic Server Business Logic &amp; Admin">
+    <mxGraphModel dx="1422" dy="960" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1100" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="UML-діаграма діяльності серверної частини DexMimic (Бізнес-логіка, ML-пайплайн та адміністрування)" style="text;html=1;align=center;verticalAlign=middle;fontStyle=1;fontSize=15;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="220" y="12" width="1160" height="32" as="geometry" />
+        </mxCell>
+        <!-- Swimlanes -->
+        <mxCell id="lane_op" value="Оператор / Дослідник / Адміністратор" style="swimlane;horizontal=1;startSize=34;fillColor=#eff6ff;strokeColor=#1e40af;fontStyle=1;fontSize=12;rounded=0;" vertex="1" parent="1">
+          <mxGeometry x="20" y="55" width="300" height="1010" as="geometry" />
+        </mxCell>
+        <mxCell id="lane_api" value="REST API (FastAPI + JWT RBAC + i18n)" style="swimlane;horizontal=1;startSize=34;fillColor=#f8fafc;strokeColor=#334155;fontStyle=1;fontSize=12;rounded=0;" vertex="1" parent="1">
+          <mxGeometry x="320" y="55" width="310" height="1010" as="geometry" />
+        </mxCell>
+        <mxCell id="lane_ml" value="Бізнес-логіка та ML-конвеєр (NumPy)" style="swimlane;horizontal=1;startSize=34;fillColor=#f0fdf4;strokeColor=#166534;fontStyle=1;fontSize=12;rounded=0;" vertex="1" parent="1">
+          <mxGeometry x="630" y="55" width="340" height="1010" as="geometry" />
+        </mxCell>
+        <mxCell id="lane_db" value="TimescaleDB та сховище артефактів" style="swimlane;horizontal=1;startSize=34;fillColor=#fffbeb;strokeColor=#92400e;fontStyle=1;fontSize=12;rounded=0;" vertex="1" parent="1">
+          <mxGeometry x="970" y="55" width="300" height="1010" as="geometry" />
+        </mxCell>
+        <mxCell id="lane_adm" value="Адміністрування, GDPR та X.509 PKI" style="swimlane;horizontal=1;startSize=34;fillColor=#fdf2f8;strokeColor=#9d174d;fontStyle=1;fontSize=12;rounded=0;" vertex="1" parent="1">
+          <mxGeometry x="1270" y="55" width="310" height="1010" as="geometry" />
+        </mxCell>
+
+        <!-- Start Node -->
+        <mxCell id="start_node" value="" style="ellipse;fillColor=#0f172a;strokeColor=#0f172a;" vertex="1" parent="lane_op">
+          <mxGeometry x="135" y="52" width="26" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="a1" value="Надсилання пакету 6-DoF телеметрії&#10;(POST /sessions/{id}/telemetry)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#1e40af;strokeWidth=1.5;fontSize=11;" vertex="1" parent="lane_op">
+          <mxGeometry x="35" y="102" width="230" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="a2" value="Валідація JWT, меж часу сесії,&#10;обчислення V_AIN та R_flex" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#334155;strokeWidth=1.5;fontSize=11;" vertex="1" parent="lane_api">
+          <mxGeometry x="40" y="102" width="230" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="a3" value="Запис у гіпертаблицю telemetry_samples&#10;та автофіксація подій (fault/contact_halt)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#92400e;strokeWidth=1.5;fontSize=11;" vertex="1" parent="lane_db">
+          <mxGeometry x="30" y="102" width="240" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="d1" value="Середня E_replay &gt; tol&#10;або fault &gt;= threshold?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fef9c3;strokeColor=#854d0e;strokeWidth=1.5;fontSize=10.5;" vertex="1" parent="lane_ml">
+          <mxGeometry x="65" y="185" width="210" height="78" as="geometry" />
+        </mxCell>
+        <mxCell id="a_excl" value="BR-I-01: Статус = failed_excluded&#10;(виключено з навчання, логи збережено)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fee2e2;strokeColor=#991b1b;strokeWidth=1.5;fontSize=11;" vertex="1" parent="lane_ml">
+          <mxGeometry x="50" y="290" width="240" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="a_split" value="Автоподіл валідних сесій&#10;(POST /sessions/auto-split: train / held_out)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#166534;strokeWidth=1.5;fontSize=11;" vertex="1" parent="lane_ml">
+          <mxGeometry x="45" y="370" width="250" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="a_train" value="Побудова 12-ознак [u(t), Δu(t)]&#10;та k-fold CV підбір λ (Ridge / MLP)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcfce7;strokeColor=#166534;strokeWidth=1.5;fontSize=11;" vertex="1" parent="lane_ml">
+          <mxGeometry x="45" y="452" width="250" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="a_save" value="Збереження json_weights + SHA-256&#10;та реєстрація status='candidate'" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#92400e;strokeWidth=1.5;fontSize=11;" vertex="1" parent="lane_db">
+          <mxGeometry x="30" y="452" width="240" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="a_eval" value="Перевірка SHA-256 та прогін кандидата&#10;і NumericalBaseline на held_out сесіях" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcfce7;strokeColor=#166534;strokeWidth=1.5;fontSize=11;" vertex="1" parent="lane_ml">
+          <mxGeometry x="45" y="540" width="250" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="d2" value="BR-I-02 Гейт:&#10;MAE_cand &lt;= MAE_base?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fef9c3;strokeColor=#854d0e;strokeWidth=1.5;fontSize=10.5;" vertex="1" parent="lane_ml">
+          <mxGeometry x="65" y="625" width="210" height="78" as="geometry" />
+        </mxCell>
+        <mxCell id="a_rej" value="status='rejected'&#10;Попередня активна модель зберігається" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fee2e2;strokeColor=#991b1b;strokeWidth=1.5;fontSize=11;" vertex="1" parent="lane_api">
+          <mxGeometry x="40" y="636" width="230" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="a_app" value="status='approved' -&gt; реліз та активація&#10;(або rollback на попередній реліз)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcfce7;strokeColor=#166534;strokeWidth=1.5;fontSize=11;" vertex="1" parent="lane_ml">
+          <mxGeometry x="45" y="732" width="250" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="a_sum" value="Опціональна генерація резюме (MF-10)&#10;та локалізація uk-UA / en-US" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#334155;strokeWidth=1.5;fontSize=11;" vertex="1" parent="lane_api">
+          <mxGeometry x="40" y="820" width="230" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="a_adm_bkp" value="Резервна копія (.json.gz + SHA-256),&#10;верифікація та експорт JSON/CSV" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9d174d;strokeWidth=1.5;fontSize=11;" vertex="1" parent="lane_adm">
+          <mxGeometry x="30" y="370" width="250" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="a_adm_gdpr" value="GDPR: згода (ст. 7), експорт (ст. 15/20),&#10;знеособлення PII (ст. 17)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9d174d;strokeWidth=1.5;fontSize=11;" vertex="1" parent="lane_adm">
+          <mxGeometry x="30" y="540" width="250" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="a_adm_pki" value="X.509 PKI: випуск, перевірка підпису,&#10;ротація, відкликання та CRL (PEM)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9d174d;strokeWidth=1.5;fontSize=11;" vertex="1" parent="lane_adm">
+          <mxGeometry x="30" y="690" width="250" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="a_audit" value="Незмінний запис у audit_logs&#10;(actor, action, resource, status)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fce7f3;strokeColor=#9d174d;strokeWidth=1.5;fontSize=11;" vertex="1" parent="lane_adm">
+          <mxGeometry x="30" y="820" width="250" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="end_node" value="" style="ellipse;shape=doubleEllipse;fillColor=#0f172a;strokeColor=#0f172a;" vertex="1" parent="lane_api">
+          <mxGeometry x="140" y="925" width="30" height="30" as="geometry" />
+        </mxCell>
+
+        <!-- Control Flow Edges -->
+        <mxCell id="e1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=classic;strokeColor=#334155;strokeWidth=1.4;" edge="1" parent="1" source="start_node" target="a1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=classic;strokeColor=#334155;strokeWidth=1.4;" edge="1" parent="1" source="a1" target="a2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=classic;strokeColor=#334155;strokeWidth=1.4;" edge="1" parent="1" source="a2" target="a3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=classic;strokeColor=#334155;strokeWidth=1.4;" edge="1" parent="1" source="a3" target="d1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" value="Так" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=classic;strokeColor=#991b1b;strokeWidth=1.4;fontSize=10;" edge="1" parent="1" source="d1" target="a_excl">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e6" value="Ні (valid)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=classic;strokeColor=#166534;strokeWidth=1.4;fontSize=10;" edge="1" parent="1" source="d1" target="a_split">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e7" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=classic;strokeColor=#166534;strokeWidth=1.4;" edge="1" parent="1" source="a_split" target="a_train">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e8" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=classic;strokeColor=#92400e;strokeWidth=1.4;" edge="1" parent="1" source="a_train" target="a_save">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e9" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=classic;strokeColor=#166534;strokeWidth=1.4;" edge="1" parent="1" source="a_save" target="a_eval">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e10" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=classic;strokeColor=#166534;strokeWidth=1.4;" edge="1" parent="1" source="a_eval" target="d2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e11" value="Ні" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=classic;strokeColor=#991b1b;strokeWidth=1.4;fontSize=10;" edge="1" parent="1" source="d2" target="a_rej">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e12" value="Так" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=classic;strokeColor=#166534;strokeWidth=1.4;fontSize=10;" edge="1" parent="1" source="d2" target="a_app">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e13" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=classic;strokeColor=#334155;strokeWidth=1.4;" edge="1" parent="1" source="a_app" target="a_sum">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e14" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=classic;strokeColor=#9d174d;strokeWidth=1.4;" edge="1" parent="1" source="a_app" target="a_audit">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e15" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=classic;strokeColor=#9d174d;strokeWidth=1.4;" edge="1" parent="1" source="a_adm_bkp" target="a_adm_gdpr">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e16" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=classic;strokeColor=#9d174d;strokeWidth=1.4;" edge="1" parent="1" source="a_adm_gdpr" target="a_adm_pki">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e17" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=classic;strokeColor=#9d174d;strokeWidth=1.4;" edge="1" parent="1" source="a_adm_pki" target="a_audit">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e18" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=classic;strokeColor=#334155;strokeWidth=1.4;" edge="1" parent="1" source="a_sum" target="end_node">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e19" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=classic;strokeColor=#334155;strokeWidth=1.4;" edge="1" parent="1" source="a_audit" target="end_node">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

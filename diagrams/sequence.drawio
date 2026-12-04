@@ -1,0 +1,125 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" type="device">
+  <diagram id="dexmimic-sequence" name="UML Sequence — DexMimic ML Gate &amp; Administration">
+    <mxGraphModel dx="1422" dy="960" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1040" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="seq_title" value="UML-діаграма взаємодії (послідовності) серверної частини DexMimic" style="text;html=1;align=center;verticalAlign=middle;fontStyle=1;fontSize=15;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="250" y="14" width="1100" height="30" as="geometry" />
+        </mxCell>
+
+        <!-- Lifelines -->
+        <mxCell id="ll_actor" value="Researcher /&#10;Maintainer" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;outlineConnect=0;fillColor=#dbeafe;strokeColor=#1e40af;fontStyle=1;fontSize=11;size=48;" vertex="1" parent="1">
+          <mxGeometry x="40" y="60" width="150" height="940" as="geometry" />
+        </mxCell>
+        <mxCell id="ll_api" value="FastAPI Router&#10;(JWT RBAC + i18n)" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;outlineConnect=0;fillColor=#f1f5f9;strokeColor=#334155;fontStyle=1;fontSize=11;size=48;" vertex="1" parent="1">
+          <mxGeometry x="250" y="60" width="170" height="940" as="geometry" />
+        </mxCell>
+        <mxCell id="ll_ms" value="ModelService &amp;&#10;Evaluator" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;outlineConnect=0;fillColor=#dcfce7;strokeColor=#166534;fontStyle=1;fontSize=11;size=48;" vertex="1" parent="1">
+          <mxGeometry x="480" y="60" width="170" height="940" as="geometry" />
+        </mxCell>
+        <mxCell id="ll_ml" value="TelemetryMLTrainer&#10;&amp; NumericalBaseline" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;outlineConnect=0;fillColor=#ecfdf5;strokeColor=#047857;fontStyle=1;fontSize=11;size=48;" vertex="1" parent="1">
+          <mxGeometry x="710" y="60" width="180" height="940" as="geometry" />
+        </mxCell>
+        <mxCell id="ll_db" value="TimescaleDB &amp;&#10;Artifact Store" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;outlineConnect=0;fillColor=#fef3c7;strokeColor=#92400e;fontStyle=1;fontSize=11;size=48;" vertex="1" parent="1">
+          <mxGeometry x="960" y="60" width="170" height="940" as="geometry" />
+        </mxCell>
+        <mxCell id="ll_adm" value="AdminService, GDPR&#10;&amp; CertificateService" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;outlineConnect=0;fillColor=#fce7f3;strokeColor=#9d174d;fontStyle=1;fontSize=11;size=48;" vertex="1" parent="1">
+          <mxGeometry x="1200" y="60" width="190" height="940" as="geometry" />
+        </mxCell>
+
+        <!-- Alt Frame for BR-I-02 Gate -->
+        <mxCell id="alt_frame" value="alt [BR-I-02 Реліз-гейт]" style="shape=umlFrame;whiteSpace=wrap;html=1;width=180;height=24;fillColor=none;strokeColor=#166534;strokeWidth=1.5;fontStyle=1;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="230" y="455" width="910" height="190" as="geometry" />
+        </mxCell>
+
+        <!-- Messages -->
+        <mxCell id="m1" value="1: POST /api/v1/models/train (ridge_poly2_6dof)" style="html=1;verticalAlign=bottom;endArrow=block;strokeColor=#1e40af;strokeWidth=1.4;fontSize=10.5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="115" y="150" as="sourcePoint" />
+            <mxPoint x="335" y="150" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m2" value="2: trigger_training(payload, user_id)" style="html=1;verticalAlign=bottom;endArrow=block;strokeColor=#334155;strokeWidth=1.4;fontSize=10.5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="335" y="185" as="sourcePoint" />
+            <mxPoint x="565" y="185" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m3" value="3: SELECT valid train sessions &amp; 6-DoF frames (BR-I-01)" style="html=1;verticalAlign=bottom;endArrow=block;strokeColor=#92400e;strokeWidth=1.4;fontSize=10.5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="565" y="220" as="sourcePoint" />
+            <mxPoint x="1045" y="220" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m4" value="4: build_temporal_features [u(t), Δu(t)] + k-fold CV(λ) -&gt; json_weights + SHA-256" style="html=1;verticalAlign=bottom;endArrow=block;strokeColor=#047857;strokeWidth=1.4;fontSize=10.5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="565" y="265" as="sourcePoint" />
+            <mxPoint x="800" y="265" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m5" value="5: 201 Created (candidate_id, train_mae, best_lambda, sha256)" style="html=1;verticalAlign=bottom;endArrow=open;dashed=1;strokeColor=#1e40af;strokeWidth=1.4;fontSize=10.5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="335" y="310" as="sourcePoint" />
+            <mxPoint x="115" y="310" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m6" value="6: POST /api/v1/evaluations/run (candidate_id)" style="html=1;verticalAlign=bottom;endArrow=block;strokeColor=#1e40af;strokeWidth=1.4;fontSize=10.5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="115" y="355" as="sourcePoint" />
+            <mxPoint x="335" y="355" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m7" value="7: load_and_verify_artifact(SHA-256) + held_out frames" style="html=1;verticalAlign=bottom;endArrow=block;strokeColor=#92400e;strokeWidth=1.4;fontSize=10.5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="565" y="390" as="sourcePoint" />
+            <mxPoint x="1045" y="390" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m8" value="8: predict(candidate) vs NumericalBaselineTranslator -&gt; MAE, RMSE, P95, t-stat" style="html=1;verticalAlign=bottom;endArrow=block;strokeColor=#047857;strokeWidth=1.4;fontSize=10.5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="565" y="428" as="sourcePoint" />
+            <mxPoint x="800" y="428" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m9" value="9a: [MAE_cand &lt;= MAE_base] status='approved', INSERT model_evaluations + audit_logs" style="html=1;verticalAlign=bottom;endArrow=block;strokeColor=#166534;strokeWidth=1.4;fontSize=10.5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="565" y="510" as="sourcePoint" />
+            <mxPoint x="1045" y="510" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m10" value="9b: [MAE_cand &gt; MAE_base] status='rejected', блокування релізу (HTTP 422)" style="html=1;verticalAlign=bottom;endArrow=block;strokeColor=#991b1b;strokeWidth=1.4;fontSize=10.5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="565" y="600" as="sourcePoint" />
+            <mxPoint x="1045" y="600" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m11" value="10: POST /api/v1/admin/backups -&gt; .json.gz + SHA-256 + backup_records" style="html=1;verticalAlign=bottom;endArrow=block;strokeColor=#9d174d;strokeWidth=1.4;fontSize=10.5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="115" y="700" as="sourcePoint" />
+            <mxPoint x="1295" y="700" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m12" value="11: POST /api/v1/admin/certificates/issue -&gt; X.509 v3 RSA-2048 (Root CA sign)" style="html=1;verticalAlign=bottom;endArrow=block;strokeColor=#9d174d;strokeWidth=1.4;fontSize=10.5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="115" y="765" as="sourcePoint" />
+            <mxPoint x="1295" y="765" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m13" value="12: POST /api/v1/gdpr/erase-me -&gt; Art.17 PII anonymize + збереження телеметрії" style="html=1;verticalAlign=bottom;endArrow=block;strokeColor=#9d174d;strokeWidth=1.4;fontSize=10.5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="115" y="830" as="sourcePoint" />
+            <mxPoint x="1295" y="830" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m14" value="13: COMMIT audit_logs &amp; HTTP 200/201 JSON (UTF-8, uk-UA/en-US)" style="html=1;verticalAlign=bottom;endArrow=open;dashed=1;strokeColor=#1e40af;strokeWidth=1.4;fontSize=10.5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1295" y="900" as="sourcePoint" />
+            <mxPoint x="115" y="900" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

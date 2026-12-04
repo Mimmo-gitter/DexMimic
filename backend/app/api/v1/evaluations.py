@@ -9,7 +9,12 @@ from app.core.dependencies import get_current_user, require_roles
 from app.models.model_registry import ModelEvaluation
 from app.models.user import User
 from app.repositories.model_repo import ModelEvaluationRepository
-from app.schemas.model_registry import EvaluationCreate, EvaluationRead
+from app.schemas.model_registry import (
+    AutomatedEvaluationResponse,
+    EvaluationCreate,
+    EvaluationRead,
+    EvaluationRunRequest,
+)
 from app.services.model_service import ModelService
 
 router = APIRouter(prefix="/evaluations", tags=["Model Evaluations & Release Gate (BR-I-02)"])
@@ -32,6 +37,23 @@ async def list_evaluations(
         limit=limit,
         offset=offset,
     )
+
+
+@router.post(
+    "/run",
+    response_model=AutomatedEvaluationResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Execute automated held-out evaluation against numerical baseline & apply BR-I-02",
+)
+async def run_automated_evaluation(
+    payload: EvaluationRunRequest,
+    current_user: Annotated[User, Depends(require_roles("researcher", "maintainer"))],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> AutomatedEvaluationResponse:
+    service = ModelService(db)
+    result = await service.run_automated_evaluation(payload, evaluated_by=current_user.id)
+    await db.commit()
+    return result
 
 
 @router.post(

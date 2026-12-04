@@ -36,6 +36,12 @@ class UserRead(BaseModel):
     email: EmailStr
     full_name: str
     is_active: bool
+    preferred_locale: str = "uk-UA"
+    preferred_timezone: str = "Europe/Kyiv"
+    preferred_unit_system: str = "metric"
+    gdpr_consent_at: datetime | None = None
+    gdpr_consent_version: str | None = None
+    anonymized_at: datetime | None = None
     role: RoleRead
     created_at: datetime
     updated_at: datetime

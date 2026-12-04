@@ -190,11 +190,16 @@ async def test_session_telemetry_replay_error_and_events(
     assert ev.status_code == 201
     eid = ev.json()["id"]
 
-    # Detail endpoint joins SQL view metrics + events
+    # Detail endpoint joins SQL view metrics + auto-detected electrical fault events + manual event
     detail = (await client.get(f"/api/v1/sessions/{sid}", headers=res_h)).json()
     assert detail["sample_count"] == 3
     assert detail["mean_replay_error_deg"] == 4.0
-    assert len(detail["events"]) == 1
+    assert len(detail["events"]) == 3
+    assert {ev["event_type"] for ev in detail["events"]} == {
+        "sensor_open_circuit",
+        "sensor_short_fault",
+        "fallback_interval",
+    }
 
     # Delete event (researcher allowed)
     assert (

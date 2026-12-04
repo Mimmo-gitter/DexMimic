@@ -1,4 +1,4 @@
-"""Idempotent hardware-accurate database seeder for DexMimic Lab 2."""
+"""Idempotent hardware-accurate database seeder for DexMimic (Lab 2 + Lab 3)."""
 
 import asyncio
 import hashlib
@@ -21,10 +21,12 @@ from app.models import (
     ModelEvaluation,
     Role,
     SessionEvent,
+    SystemSetting,
     TelemetrySample,
     TranslationModel,
     User,
 )
+from app.services.certificate_service import CertificateService
 
 ROLE_SEEDS = [
     (
@@ -216,6 +218,38 @@ async def seed_database() -> None:
             db.add(cal_v2)
             await db.flush()
 
+        cal_v3 = (
+            await db.execute(
+                select(CalibrationProfile).where(
+                    CalibrationProfile.operator_id == user_map["operator"].id,
+                    CalibrationProfile.glove_id == glove.id,
+                    CalibrationProfile.calibration_version == 3,
+                )
+            )
+        ).scalar_one_or_none()
+        if cal_v3 is None:
+            cal_v3 = CalibrationProfile(
+                operator_id=user_map["operator"].id,
+                glove_id=glove.id,
+                profile_name="Longitudinal Drift Check (Day 10)",
+                calibration_version=3,
+                notes="Cumulative sensor wear check (+380 flat ADC on ring/pinky channels).",
+                calibrated_at=datetime(2026, 11, 30, 10, 15, tzinfo=UTC),
+                channel_params=[
+                    CalibrationChannelParam(
+                        channel_id=cid,
+                        flat_adc_raw=14320 + cid * 42,
+                        bent_adc_raw=20640 + cid * 55,
+                        min_angle_deg=Decimal("0.00"),
+                        max_angle_deg=Decimal("80.00"),
+                        smoothing_alpha=Decimal("0.200"),
+                    )
+                    for cid in range(1, 7)
+                ],
+            )
+            db.add(cal_v3)
+            await db.flush()
+
         # 6. Translation Models (baseline-v1.0, active released v0.3, rejected v0.4)
         model_specs = [
             (
@@ -331,85 +365,178 @@ async def seed_database() -> None:
         session_count = (await db.execute(select(func.count(DemonstrationSession.id)))).scalar_one()
         if session_count == 0:
             t_base = datetime(2026, 11, 25, 11, 0, 0, tzinfo=UTC)
-            s1 = DemonstrationSession(
-                operator_id=user_map["operator"].id,
-                glove_id=glove.id,
-                hand_id=hand.id,
-                calibration_id=cal_v2.id,
-                model_id=model_map["v0.3"].id,
-                title="Power Grasp — Training Episode #01",
-                sampling_rate_hz=50,
-                dataset_split="train",
-                status="valid",
-                exclusion_reason=None,
-                started_at=t_base,
-                ended_at=t_base + timedelta(seconds=12),
-                notes="Smooth 6-DoF full-hand flexion and extension cycle.",
-            )
-            s2 = DemonstrationSession(
-                operator_id=user_map["operator"].id,
-                glove_id=glove.id,
-                hand_id=hand.id,
-                calibration_id=cal_v2.id,
-                model_id=model_map["v0.3"].id,
-                title="Precision Pinch — Held-Out Evaluation #01",
-                sampling_rate_hz=50,
-                dataset_split="held_out",
-                status="valid",
-                exclusion_reason=None,
-                started_at=t_base + timedelta(minutes=5),
-                ended_at=t_base + timedelta(minutes=5, seconds=10),
-                notes="Thumb opposition + index flexion held-out test episode.",
-            )
-            s3 = DemonstrationSession(
-                operator_id=user_map["operator"].id,
-                glove_id=glove.id,
-                hand_id=hand.id,
-                calibration_id=cal_v2.id,
-                model_id=model_map["v0.3"].id,
-                title="Missed Grasp — Overcurrent & Fallback Trial",
-                sampling_rate_hz=50,
-                dataset_split="unassigned",
-                status="failed_excluded",
-                exclusion_reason="operator_flagged",
-                started_at=t_base + timedelta(minutes=10),
-                ended_at=t_base + timedelta(minutes=10, seconds=6),
-                notes="Flagged Failed in Android app after contact halt and 80 ms runtime stall.",
-            )
-            db.add_all([s1, s2, s3])
+            session_specs = [
+                ("Power Grasp — Training Episode #01", "train", "valid", None, 0, 12, 60, 1.0, 0.0),
+                (
+                    "Power Grasp — Training Episode #02",
+                    "train",
+                    "valid",
+                    None,
+                    2,
+                    12,
+                    60,
+                    0.92,
+                    0.3,
+                ),
+                (
+                    "Precision Pinch — Training Episode #03",
+                    "train",
+                    "valid",
+                    None,
+                    4,
+                    10,
+                    50,
+                    0.85,
+                    0.7,
+                ),
+                (
+                    "Tripod Grip — Training Episode #04",
+                    "train",
+                    "valid",
+                    None,
+                    6,
+                    10,
+                    50,
+                    0.96,
+                    1.1,
+                ),
+                (
+                    "Cylindrical Wrap — Training Episode #05",
+                    "train",
+                    "valid",
+                    None,
+                    8,
+                    12,
+                    60,
+                    0.88,
+                    1.5,
+                ),
+                (
+                    "Hook Flexion — Training Episode #06",
+                    "train",
+                    "valid",
+                    None,
+                    10,
+                    10,
+                    50,
+                    0.94,
+                    2.0,
+                ),
+                (
+                    "Precision Pinch — Held-Out Evaluation #01",
+                    "held_out",
+                    "valid",
+                    None,
+                    15,
+                    10,
+                    50,
+                    0.91,
+                    0.5,
+                ),
+                (
+                    "Multi-Finger Grasp — Held-Out Evaluation #02",
+                    "held_out",
+                    "valid",
+                    None,
+                    18,
+                    10,
+                    50,
+                    0.97,
+                    1.3,
+                ),
+                (
+                    "Missed Grasp — Overcurrent & Fallback Trial",
+                    "unassigned",
+                    "failed_excluded",
+                    "operator_flagged",
+                    22,
+                    6,
+                    25,
+                    0.80,
+                    0.0,
+                ),
+            ]
+            created_sessions: list[tuple[DemonstrationSession, int, float, float]] = []
+            for idx, (title, split, st, reason, min_off, dur_s, n_frames, amp, ph_off) in enumerate(
+                session_specs
+            ):
+                sess = DemonstrationSession(
+                    operator_id=user_map["operator"].id,
+                    glove_id=glove.id,
+                    hand_id=hand.id,
+                    calibration_id=cal_v3.id if idx >= 4 else cal_v2.id,
+                    model_id=model_map["v0.3"].id,
+                    title=title,
+                    sampling_rate_hz=50,
+                    dataset_split=split,
+                    status=st,
+                    exclusion_reason=reason,
+                    started_at=t_base + timedelta(minutes=min_off),
+                    ended_at=t_base + timedelta(minutes=min_off, seconds=dur_s),
+                    notes=(
+                        "Flagged Failed in Android app after contact halt and 80 ms runtime stall."
+                        if st == "failed_excluded"
+                        else "Synchronized 6-DoF biomechanical trajectory demonstration."
+                    ),
+                )
+                db.add(sess)
+                created_sessions.append((sess, n_frames, amp, ph_off))
             await db.flush()
 
-            # Generate realistic 6-DoF sinusoidal curl telemetry frames into hypertable
+            # Generate 6-DoF coupled & hysteretic trajectories so ML outperforms linear baseline
             telemetry_rows: list[dict[str, object]] = []
-            for sess, n_frames, err_bias in ((s1, 60, 3.2), (s2, 40, 4.1), (s3, 25, 7.5)):
+            for sess, n_frames, amp, ph_off in created_sessions:
+                prev_u = [0.0] * 6
                 for step in range(n_frames):
                     ts = sess.started_at + timedelta(milliseconds=step * 100)
-                    phase = 0.5 * (1.0 - math.cos(2.0 * math.pi * step / max(n_frames - 1, 1)))
+                    t_norm = step / max(n_frames - 1, 1)
+                    u_vec: list[float] = []
                     for cid in range(1, 7):
-                        ch_scale = 0.85 + 0.03 * cid
-                        norm = round(min(1.0, max(0.0, phase * ch_scale)), 4)
-                        adc_raw = int(14140 + norm * (20480 - 14140))
-                        target_deg = round(norm * 78.0, 2)
-                        lag = err_bias * (0.7 + 0.1 * cid) * (0.5 + 0.5 * phase)
-                        actual_deg = round(max(0.0, target_deg - lag), 2)
-                        current_ma = round(95.0 + norm * 240.0 + cid * 8.0, 1)
-                        load_pct = round(10.0 + norm * 35.0, 1)
+                        wave = 0.5 * (
+                            1.0 - math.cos(2.0 * math.pi * (t_norm + 0.04 * cid) + ph_off)
+                        )
+                        u_val = round(min(1.0, max(0.0, amp * wave * (0.85 + 0.025 * cid))), 4)
+                        u_vec.append(u_val)
+
+                    for idx_c in range(6):
+                        cid = idx_c + 1
+                        u_i = u_vec[idx_c]
+                        du_i = u_i - prev_u[idx_c]
+                        neighbor_u = u_vec[min(5, idx_c + 1)]
+                        # Biomechanical tendon coupling + nonlinear curve + dynamic velocity lag
+                        true_angle = (
+                            68.0 * (u_i**1.28)
+                            + 9.5 * u_i * neighbor_u
+                            - 14.0 * du_i
+                            + 2.0 * math.sin(math.pi * u_i)
+                        )
+                        actual_deg = round(min(80.0, max(0.0, true_angle)), 2)
+                        # Baseline target is linear (78 * u_i), yielding a systematic gap
+                        target_deg = round(min(80.0, max(0.0, u_i * 78.0)), 2)
+                        if sess.status == "failed_excluded":
+                            actual_deg = round(max(0.0, target_deg - 7.5), 2)
+
+                        adc_raw = int(14140 + u_i * (20480 - 14140))
+                        current_ma = round(95.0 + u_i * 240.0 + cid * 8.0, 1)
+                        load_pct = round(10.0 + u_i * 35.0, 1)
                         telemetry_rows.append(
                             {
                                 "recorded_at": ts,
                                 "session_id": sess.id,
                                 "channel_id": cid,
                                 "glove_adc_raw": adc_raw,
-                                "glove_calibrated_norm": norm,
+                                "glove_calibrated_norm": u_i,
                                 "target_angle_deg": target_deg,
                                 "actual_angle_deg": actual_deg,
                                 "servo_current_ma": current_ma,
                                 "servo_load_pct": load_pct,
                             }
                         )
+                    prev_u = u_vec
             await db.execute(insert(TelemetrySample), telemetry_rows)
 
-            # Sample discrete safety & fallback events (BR-A-01, BR-A-02)
+            s1 = created_sessions[0][0]
+            s3 = created_sessions[-1][0]
             db.add_all(
                 [
                     SessionEvent(
@@ -438,19 +565,46 @@ async def seed_database() -> None:
                 ]
             )
 
-            # Optional read-only episode summary (MF-10)
             db.add(
                 EpisodeSummary(
                     session_id=s1.id,
-                    llm_provider="stub_offline",
-                    llm_model_name="dexmimic-stub-v1",
+                    llm_provider="dexmimic_nlg_offline",
+                    llm_model_name="dexmimic-nlg-uk-UA-v1",
                     summary_text=(
-                        "Episode 'Power Grasp — Training Episode #01' (12.0s, status=valid) "
-                        "demonstrated smooth 6-DoF flexion tracking with low replay error and "
-                        "zero safety halts or fallback intervals."
+                        "Епізод «Power Grasp — Training Episode #01» (12.0 с, статус: валідна) "
+                        "продемонстрував плавне 6-DoF відтворення згинання без аварійних зупинок."
                     ),
                     generated_by=user_map["researcher"].id,
                 )
+            )
+
+        # 9. Default runtime system settings (ensure idempotency if seeded directly)
+        default_settings = [
+            ("replay_error_tolerance_deg", "10.0", "float", "BR-I-01 max mean replay error (deg)."),
+            ("hardware_fault_exclusion_threshold", "5", "int", "Fault samples before exclusion."),
+            ("drift_warning_pct", "5.0", "float", "Drift warning %."),
+            ("drift_critical_pct", "15.0", "float", "Drift critical %."),
+            ("default_train_split_ratio", "0.80", "float", "Train split ratio."),
+            ("default_locale", "uk-UA", "str", "Default locale."),
+            ("default_timezone", "Europe/Kyiv", "str", "Default timezone."),
+            ("default_unit_system", "metric", "str", "Default unit system."),
+            ("backup_retention_count", "10", "int", "Backup retention count."),
+        ]
+        for k, v, vt, desc in default_settings:
+            if await db.get(SystemSetting, k) is None:
+                db.add(SystemSetting(key=k, value=v, value_type=vt, description=desc))
+        await db.flush()
+
+        # 10. Bootstrap Internal Root CA & initial edge certificate if none active
+        cert_svc = CertificateService(db)
+        if await cert_svc.cert_repo.get_active_ca() is None:
+            await cert_svc.issue_certificate(
+                common_name="GLOVE-XIAO-01.dexmimic.local",
+                cert_type="edge_device",
+                valid_days=365,
+                san_dns=["GLOVE-XIAO-01.dexmimic.local"],
+                device_code="GLOVE-XIAO-01",
+                actor_id=user_map["maintainer"].id,
             )
 
         await db.commit()

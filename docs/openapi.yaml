@@ -35,7 +35,7 @@ info:
     manages users.'
   contact:
     name: Dmytro Hontarenko (NURE, PZPI-24-2)
-  version: 0.2.0
+  version: 0.3.0
 paths:
   /health:
     get:
@@ -904,6 +904,33 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/sessions/auto-split:
+    post:
+      tags:
+      - Demonstration Sessions, Telemetry & Summaries
+      summary: Assign unassigned valid sessions to train/held_out splits (skips excluded)
+      operationId: trigger_auto_split_api_v1_sessions_auto_split_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AutoSplitRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AutoSplitResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - HTTPBearer: []
   /api/v1/sessions:
     get:
       tags:
@@ -1378,6 +1405,22 @@ paths:
           type: string
           format: uuid
           title: Session Id
+      - name: lang
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Lang
+      - name: accept-language
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Accept-Language
       requestBody:
         required: true
         content:
@@ -1503,8 +1546,8 @@ paths:
     post:
       tags:
       - Translation Models (MF-3, MF-4, MF-8)
-      summary: Trigger candidate model training over valid training sessions (Lab
-        3 adapter seam)
+      summary: Train candidate ML model over valid training sessions with k-fold CV
+        (MF-8)
       operationId: train_candidate_model_api_v1_models_train_post
       requestBody:
         content:
@@ -1519,6 +1562,34 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ModelTrainResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - HTTPBearer: []
+  /api/v1/models/rollback:
+    post:
+      tags:
+      - Translation Models (MF-3, MF-4, MF-8)
+      summary: Roll back active edge translator to a previous released model or numerical
+        baseline
+      operationId: rollback_active_model_api_v1_models_rollback_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModelRollbackRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelRead'
         '422':
           description: Validation Error
           content:
@@ -1717,6 +1788,69 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/models/{model_id}/artifact:
+    get:
+      tags:
+      - Translation Models (MF-3, MF-4, MF-8)
+      summary: Download SHA-256 verified model weights artifact for Lab 4 edge sync
+      operationId: download_model_artifact_api_v1_models__model_id__artifact_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: model_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Model Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/models/{model_id}/predict-offline:
+    post:
+      tags:
+      - Translation Models (MF-3, MF-4, MF-8)
+      summary: Run read-only offline comparison of model vs. numerical baseline (BR-C-01)
+      operationId: predict_offline_api_v1_models__model_id__predict_offline_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: model_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Model Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OfflinePredictRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OfflinePredictResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/evaluations:
     get:
       tags:
@@ -1794,6 +1928,34 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/evaluations/run:
+    post:
+      tags:
+      - Model Evaluations & Release Gate (BR-I-02)
+      summary: Execute automated held-out evaluation against numerical baseline &
+        apply BR-I-02
+      operationId: run_automated_evaluation_api_v1_evaluations_run_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EvaluationRunRequest'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AutomatedEvaluationResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - HTTPBearer: []
   /api/v1/evaluations/{evaluation_id}:
     get:
       tags:
@@ -1847,8 +2009,1307 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/analytics/overview:
+    get:
+      tags:
+      - Analytics & Diagnostics (MF-2, MF-9)
+      summary: System-wide demonstration catalogue, safety event, and active model
+        summary
+      operationId: get_system_overview_api_v1_analytics_overview_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemOverviewResponse'
+      security:
+      - HTTPBearer: []
+  /api/v1/analytics/gloves/{glove_id}/drift-trend:
+    get:
+      tags:
+      - Analytics & Diagnostics (MF-2, MF-9)
+      summary: Compute OLS longitudinal flex-resistance drift trend & health verdict
+        (MF-2)
+      operationId: get_glove_drift_trend_api_v1_analytics_gloves__glove_id__drift_trend_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: glove_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Glove Id
+      - name: lang
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Lang
+      - name: accept-language
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Accept-Language
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GloveDriftTrendResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/analytics/sessions/{session_id}/kinematics:
+    get:
+      tags:
+      - Analytics & Diagnostics (MF-2, MF-9)
+      summary: Compute per-DoF kinematics, correlation, phase lag, safety margins
+        & quality score
+      operationId: get_session_kinematics_api_v1_analytics_sessions__session_id__kinematics_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Session Id
+      - name: units
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - metric
+            - imperial
+            type: string
+          - type: 'null'
+          title: Units
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionKinematicsResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/analytics/sessions/{session_id}/timeseries:
+    get:
+      tags:
+      - Analytics & Diagnostics (MF-2, MF-9)
+      summary: Fetch TimescaleDB time_bucket downsampled trajectory for MF-9 dashboard
+        graphs
+      operationId: get_session_timeseries_api_v1_analytics_sessions__session_id__timeseries_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Session Id
+      - name: bucket_ms
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 60000
+          minimum: 20
+          default: 200
+          title: Bucket Ms
+      - name: channel_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+            maximum: 8
+            minimum: 1
+          - type: 'null'
+          title: Channel Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionTimeseriesResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/i18n/locale:
+    get:
+      tags:
+      - Internationalization & Localization (uk-UA / en-US)
+      summary: Inspect negotiated locale, UTF-8 messages, UTC/local timestamps, and
+        unit conversions
+      operationId: get_locale_context_api_v1_i18n_locale_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: lang
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Explicit locale override (uk-UA or en-US)
+          title: Lang
+        description: Explicit locale override (uk-UA or en-US)
+      - name: tz
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: IANA timezone override (e.g. Europe/Kyiv)
+          title: Tz
+        description: IANA timezone override (e.g. Europe/Kyiv)
+      - name: units
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - metric
+            - imperial
+            type: string
+          - type: 'null'
+          description: metric or imperial
+          title: Units
+        description: metric or imperial
+      - name: rtl_probe
+        in: query
+        required: false
+        schema:
+          type: string
+          description: Optional BCP-47 tag to inspect bidirectional direction classification
+          default: ar
+          title: Rtl Probe
+        description: Optional BCP-47 tag to inspect bidirectional direction classification
+      - name: accept-language
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Accept-Language
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocaleContextResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/i18n/preferences:
+    get:
+      tags:
+      - Internationalization & Localization (uk-UA / en-US)
+      summary: Read authenticated user's persisted i18n preferences
+      operationId: get_user_preferences_api_v1_i18n_preferences_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPreferencesRead'
+      security:
+      - HTTPBearer: []
+    patch:
+      tags:
+      - Internationalization & Localization (uk-UA / en-US)
+      summary: Update authenticated user's preferred locale, timezone, and unit system
+      operationId: update_user_preferences_api_v1_i18n_preferences_patch
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserPreferencesUpdate'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPreferencesRead'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - HTTPBearer: []
+  /api/v1/i18n/sort-preview:
+    post:
+      tags:
+      - Internationalization & Localization (uk-UA / en-US)
+      summary: Demonstrate locale-specific alphabetical collation (uk-UA vs en-US)
+      operationId: preview_collation_sort_api_v1_i18n_sort_preview_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SortPreviewRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SortPreviewResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - HTTPBearer: []
+  /api/v1/admin/settings:
+    get:
+      tags:
+      - System Administration, Backup, PKI & GDPR (Maintainer)
+      summary: List dynamic runtime configuration settings (maintainer only)
+      operationId: list_system_settings_api_v1_admin_settings_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/SystemSettingRead'
+                type: array
+                title: Response List System Settings Api V1 Admin Settings Get
+      security:
+      - HTTPBearer: []
+  /api/v1/admin/settings/{key}:
+    patch:
+      tags:
+      - System Administration, Backup, PKI & GDPR (Maintainer)
+      summary: Update a typed runtime setting and record audit log (maintainer only)
+      operationId: update_system_setting_api_v1_admin_settings__key__patch
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SystemSettingUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemSettingRead'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/admin/audit-logs:
+    get:
+      tags:
+      - System Administration, Backup, PKI & GDPR (Maintainer)
+      summary: Browse immutable administrative and security audit trail (maintainer
+        only)
+      operationId: list_audit_logs_api_v1_admin_audit_logs_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: action
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Action
+      - name: actor_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Actor Id
+      - name: resource_type
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Resource Type
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 500
+          minimum: 1
+          default: 100
+          title: Limit
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: Offset
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AuditLogRead'
+                title: Response List Audit Logs Api V1 Admin Audit Logs Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/admin/diagnostics:
+    get:
+      tags:
+      - System Administration, Backup, PKI & GDPR (Maintainer)
+      summary: Inspect PostgreSQL, TimescaleDB hypertable chunks, row counts, and
+        storage stats
+      operationId: get_system_diagnostics_api_v1_admin_diagnostics_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemDiagnosticsResponse'
+      security:
+      - HTTPBearer: []
+  /api/v1/admin/backups:
+    post:
+      tags:
+      - System Administration, Backup, PKI & GDPR (Maintainer)
+      summary: Create compressed SHA-256 verified snapshot of system configuration
+        and data
+      operationId: create_backup_api_v1_admin_backups_post
+      security:
+      - HTTPBearer: []
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackupRecordRead'
+    get:
+      tags:
+      - System Administration, Backup, PKI & GDPR (Maintainer)
+      summary: List registered backup snapshots (maintainer only)
+      operationId: list_backups_api_v1_admin_backups_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 200
+          minimum: 1
+          default: 50
+          title: Limit
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: Offset
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BackupRecordRead'
+                title: Response List Backups Api V1 Admin Backups Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/admin/backups/{backup_id}/download:
+    get:
+      tags:
+      - System Administration, Backup, PKI & GDPR (Maintainer)
+      summary: Download compressed .json.gz backup snapshot (maintainer only)
+      operationId: download_backup_api_v1_admin_backups__backup_id__download_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: backup_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Backup Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/admin/backups/{backup_id}/verify:
+    post:
+      tags:
+      - System Administration, Backup, PKI & GDPR (Maintainer)
+      summary: Verify backup archive integrity against stored SHA-256 checksum
+      operationId: verify_backup_api_v1_admin_backups__backup_id__verify_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: backup_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Backup Id
+      - name: lang
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Lang
+      - name: accept-language
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Accept-Language
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackupVerifyResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/admin/backups/{backup_id}/restore:
+    post:
+      tags:
+      - System Administration, Backup, PKI & GDPR (Maintainer)
+      summary: Dry-run or execute transactional configuration restore from verified
+        backup
+      operationId: restore_backup_api_v1_admin_backups__backup_id__restore_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: backup_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Backup Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BackupRestoreRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackupRestoreResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/admin/backups/{backup_id}:
+    delete:
+      tags:
+      - System Administration, Backup, PKI & GDPR (Maintainer)
+      summary: Delete a backup archive and its registry record
+      operationId: delete_backup_api_v1_admin_backups__backup_id__delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: backup_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Backup Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/admin/export:
+    get:
+      tags:
+      - System Administration, Backup, PKI & GDPR (Maintainer)
+      summary: Export sessions, hardware, or settings as UTF-8 JSON or CSV
+      operationId: export_system_data_api_v1_admin_export_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: scope
+        in: query
+        required: false
+        schema:
+          enum:
+          - all
+          - sessions
+          - settings
+          - hardware
+          type: string
+          default: all
+          title: Scope
+      - name: fmt
+        in: query
+        required: false
+        schema:
+          enum:
+          - json
+          - csv
+          type: string
+          default: json
+          title: Fmt
+      - name: exclude_failed
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: true
+          title: Exclude Failed
+      - name: units
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - metric
+            - imperial
+            type: string
+          - type: 'null'
+          title: Units
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/admin/import:
+    post:
+      tags:
+      - System Administration, Backup, PKI & GDPR (Maintainer)
+      summary: Validate and idempotently import settings and hardware records (supports
+        dry_run)
+      operationId: import_system_data_api_v1_admin_import_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImportDataRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportDataResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - HTTPBearer: []
+  /api/v1/admin/certificates:
+    get:
+      tags:
+      - System Administration, Backup, PKI & GDPR (Maintainer)
+      summary: List managed X.509 CA, TLS, and ESP32 edge device certificates
+      operationId: list_certificates_api_v1_admin_certificates_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: cert_type
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cert Type
+      - name: status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Status
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 200
+          minimum: 1
+          default: 100
+          title: Limit
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: Offset
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CertificateRead'
+                title: Response List Certificates Api V1 Admin Certificates Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/admin/certificates/issue:
+    post:
+      tags:
+      - System Administration, Backup, PKI & GDPR (Maintainer)
+      summary: Issue an X.509 v3 certificate signed by DexMimic Internal Root CA
+      operationId: issue_certificate_api_v1_admin_certificates_issue_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CertificateIssueRequest'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CertificateIssueResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - HTTPBearer: []
+  /api/v1/admin/certificates/crl:
+    get:
+      tags:
+      - System Administration, Backup, PKI & GDPR (Maintainer)
+      summary: Download signed X.509 Certificate Revocation List (PEM)
+      operationId: download_crl_api_v1_admin_certificates_crl_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+      - HTTPBearer: []
+  /api/v1/admin/certificates/{cert_id}/verify:
+    get:
+      tags:
+      - System Administration, Backup, PKI & GDPR (Maintainer)
+      summary: Cryptographically verify X.509 certificate signature, validity window,
+        and revocation
+      operationId: verify_certificate_api_v1_admin_certificates__cert_id__verify_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: cert_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Cert Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CertificateVerifyResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/admin/certificates/{cert_id}/rotate:
+    post:
+      tags:
+      - System Administration, Backup, PKI & GDPR (Maintainer)
+      summary: Rotate an active leaf certificate and mark the previous serial rotated
+      operationId: rotate_certificate_api_v1_admin_certificates__cert_id__rotate_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: cert_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Cert Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CertificateRotateRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CertificateIssueResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/admin/certificates/{cert_id}/revoke:
+    post:
+      tags:
+      - System Administration, Backup, PKI & GDPR (Maintainer)
+      summary: Revoke a certificate and include it in the signed X.509 CRL
+      operationId: revoke_certificate_api_v1_admin_certificates__cert_id__revoke_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: cert_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Cert Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CertificateRevokeRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CertificateRead'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/admin/gdpr/users/{user_id}/export:
+    get:
+      tags:
+      - System Administration, Backup, PKI & GDPR (Maintainer)
+      summary: Export complete GDPR Art. 15/20 personal data package for a user (maintainer
+        only)
+      operationId: admin_gdpr_export_user_api_v1_admin_gdpr_users__user_id__export_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: User Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Admin Gdpr Export User Api V1 Admin Gdpr Users  User
+                  Id  Export Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/admin/gdpr/users/{user_id}/anonymize:
+    post:
+      tags:
+      - System Administration, Backup, PKI & GDPR (Maintainer)
+      summary: Anonymize user PII under GDPR Art. 17 while preserving robotics telemetry
+      operationId: admin_gdpr_anonymize_user_api_v1_admin_gdpr_users__user_id__anonymize_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: User Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GdprAnonymizeResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/gdpr/consent:
+    post:
+      tags:
+      - GDPR Data Protection & Privacy
+      summary: Grant or withdraw GDPR Art. 7 personal data processing consent
+      operationId: record_my_consent_api_v1_gdpr_consent_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GdprConsentRequest'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GdprRequestRead'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - HTTPBearer: []
+  /api/v1/gdpr/my-data:
+    get:
+      tags:
+      - GDPR Data Protection & Privacy
+      summary: Export authenticated user's personal data archive (GDPR Art. 15 & Art.
+        20)
+      operationId: export_my_personal_data_api_v1_gdpr_my_data_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                type: object
+                title: Response Export My Personal Data Api V1 Gdpr My Data Get
+      security:
+      - HTTPBearer: []
+  /api/v1/gdpr/erase-me:
+    post:
+      tags:
+      - GDPR Data Protection & Privacy
+      summary: Anonymize authenticated user's PII (GDPR Art. 17) while retaining robotics
+        telemetry
+      operationId: erase_my_personal_data_api_v1_gdpr_erase_me_post
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GdprAnonymizeResponse'
+      security:
+      - HTTPBearer: []
 components:
   schemas:
+    AuditLogRead:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        actor_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Actor Id
+        action:
+          type: string
+          title: Action
+        resource_type:
+          type: string
+          title: Resource Type
+        resource_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Resource Id
+        status:
+          type: string
+          title: Status
+        ip_address:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Ip Address
+        details:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Details
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - id
+      - actor_id
+      - action
+      - resource_type
+      - resource_id
+      - status
+      - ip_address
+      - details
+      - created_at
+      title: AuditLogRead
+    AutoSplitRequest:
+      properties:
+        train_ratio:
+          anyOf:
+          - type: number
+            exclusiveMaximum: 0.95
+            exclusiveMinimum: 0.1
+          - type: 'null'
+          title: Train Ratio
+      type: object
+      title: AutoSplitRequest
+    AutoSplitResponse:
+      properties:
+        train_ratio_used:
+          type: number
+          title: Train Ratio Used
+        assigned_train_count:
+          type: integer
+          title: Assigned Train Count
+        assigned_held_out_count:
+          type: integer
+          title: Assigned Held Out Count
+        skipped_excluded_count:
+          type: integer
+          title: Skipped Excluded Count
+        train_session_ids:
+          items:
+            type: string
+            format: uuid
+          type: array
+          title: Train Session Ids
+        held_out_session_ids:
+          items:
+            type: string
+            format: uuid
+          type: array
+          title: Held Out Session Ids
+      type: object
+      required:
+      - train_ratio_used
+      - assigned_train_count
+      - assigned_held_out_count
+      - skipped_excluded_count
+      - train_session_ids
+      - held_out_session_ids
+      title: AutoSplitResponse
+    AutomatedEvaluationResponse:
+      properties:
+        evaluation:
+          $ref: '#/components/schemas/EvaluationRead'
+        candidate_status:
+          type: string
+          title: Candidate Status
+        held_out_frame_count:
+          type: integer
+          title: Held Out Frame Count
+        candidate_rmse_deg:
+          type: number
+          title: Candidate Rmse Deg
+        baseline_rmse_deg:
+          type: number
+          title: Baseline Rmse Deg
+        candidate_p95_deg:
+          type: number
+          title: Candidate P95 Deg
+        baseline_p95_deg:
+          type: number
+          title: Baseline P95 Deg
+        improvement_deg:
+          type: number
+          title: Improvement Deg
+        paired_t_stat:
+          type: number
+          title: Paired T Stat
+        per_channel:
+          items:
+            $ref: '#/components/schemas/ChannelComparisonMetric'
+          type: array
+          title: Per Channel
+      type: object
+      required:
+      - evaluation
+      - candidate_status
+      - held_out_frame_count
+      - candidate_rmse_deg
+      - baseline_rmse_deg
+      - candidate_p95_deg
+      - baseline_p95_deg
+      - improvement_deg
+      - paired_t_stat
+      - per_channel
+      title: AutomatedEvaluationResponse
+    BackupRecordRead:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        filename:
+          type: string
+          title: Filename
+        file_path:
+          type: string
+          title: File Path
+        size_bytes:
+          type: integer
+          title: Size Bytes
+        sha256_checksum:
+          type: string
+          title: Sha256 Checksum
+        table_count:
+          type: integer
+          title: Table Count
+        total_rows:
+          type: integer
+          title: Total Rows
+        schema_revision:
+          type: string
+          title: Schema Revision
+        status:
+          type: string
+          title: Status
+        created_by:
+          type: string
+          format: uuid
+          title: Created By
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - id
+      - filename
+      - file_path
+      - size_bytes
+      - sha256_checksum
+      - table_count
+      - total_rows
+      - schema_revision
+      - status
+      - created_by
+      - created_at
+      title: BackupRecordRead
+    BackupRestoreRequest:
+      properties:
+        dry_run:
+          type: boolean
+          title: Dry Run
+          default: true
+      type: object
+      title: BackupRestoreRequest
+    BackupRestoreResponse:
+      properties:
+        backup_id:
+          type: string
+          format: uuid
+          title: Backup Id
+        dry_run:
+          type: boolean
+          title: Dry Run
+        status:
+          type: string
+          title: Status
+        restored_settings_count:
+          type: integer
+          title: Restored Settings Count
+        snapshot_tables:
+          additionalProperties:
+            type: integer
+          type: object
+          title: Snapshot Tables
+      type: object
+      required:
+      - backup_id
+      - dry_run
+      - status
+      - restored_settings_count
+      - snapshot_tables
+      title: BackupRestoreResponse
+    BackupVerifyResponse:
+      properties:
+        backup_id:
+          type: string
+          format: uuid
+          title: Backup Id
+        filename:
+          type: string
+          title: Filename
+        valid:
+          type: boolean
+          title: Valid
+        status:
+          type: string
+          title: Status
+        expected_sha256:
+          type: string
+          title: Expected Sha256
+        actual_sha256:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Actual Sha256
+        message:
+          type: string
+          title: Message
+      type: object
+      required:
+      - backup_id
+      - filename
+      - valid
+      - status
+      - expected_sha256
+      - actual_sha256
+      - message
+      title: BackupVerifyResponse
     CalibrationChannelCreate:
       properties:
         channel_id:
@@ -2112,6 +3573,37 @@ components:
       - calibrated_at
       - channels
       title: CalibrationRead
+    CalibrationSnapshotPoint:
+      properties:
+        calibration_id:
+          type: string
+          format: uuid
+          title: Calibration Id
+        calibration_version:
+          type: integer
+          title: Calibration Version
+        calibrated_at:
+          type: string
+          format: date-time
+          title: Calibrated At
+        flat_resistance_ohm:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Flat Resistance Ohm
+        bent_resistance_ohm:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Bent Resistance Ohm
+      type: object
+      required:
+      - calibration_id
+      - calibration_version
+      - calibrated_at
+      - flat_resistance_ohm
+      - bent_resistance_ohm
+      title: CalibrationSnapshotPoint
     CalibrationUpdate:
       properties:
         profile_name:
@@ -2137,6 +3629,316 @@ components:
           title: Channels
       type: object
       title: CalibrationUpdate
+    CertificateIssueRequest:
+      properties:
+        common_name:
+          type: string
+          maxLength: 128
+          minLength: 2
+          title: Common Name
+        cert_type:
+          type: string
+          enum:
+          - server_tls
+          - edge_device
+          title: Cert Type
+          default: edge_device
+        device_code:
+          anyOf:
+          - type: string
+            maxLength: 64
+          - type: 'null'
+          title: Device Code
+        san_dns:
+          items:
+            type: string
+          type: array
+          title: San Dns
+        valid_days:
+          type: integer
+          maximum: 3650.0
+          minimum: 1.0
+          title: Valid Days
+          default: 365
+      type: object
+      required:
+      - common_name
+      title: CertificateIssueRequest
+    CertificateIssueResponse:
+      properties:
+        certificate:
+          $ref: '#/components/schemas/CertificateRead'
+        private_key_pem:
+          type: string
+          title: Private Key Pem
+      type: object
+      required:
+      - certificate
+      - private_key_pem
+      title: CertificateIssueResponse
+    CertificateRead:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        serial_number:
+          type: string
+          title: Serial Number
+        common_name:
+          type: string
+          title: Common Name
+        cert_type:
+          type: string
+          title: Cert Type
+        device_code:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Device Code
+        subject_dn:
+          type: string
+          title: Subject Dn
+        issuer_dn:
+          type: string
+          title: Issuer Dn
+        fingerprint_sha256:
+          type: string
+          title: Fingerprint Sha256
+        not_before:
+          type: string
+          format: date-time
+          title: Not Before
+        not_after:
+          type: string
+          format: date-time
+          title: Not After
+        status:
+          type: string
+          title: Status
+        revoked_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Revoked At
+        revocation_reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Revocation Reason
+        pem_certificate:
+          type: string
+          title: Pem Certificate
+        issued_by:
+          type: string
+          format: uuid
+          title: Issued By
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - id
+      - serial_number
+      - common_name
+      - cert_type
+      - device_code
+      - subject_dn
+      - issuer_dn
+      - fingerprint_sha256
+      - not_before
+      - not_after
+      - status
+      - revoked_at
+      - revocation_reason
+      - pem_certificate
+      - issued_by
+      - created_at
+      title: CertificateRead
+    CertificateRevokeRequest:
+      properties:
+        reason:
+          type: string
+          maxLength: 128
+          minLength: 2
+          title: Reason
+          default: key_compromise
+      type: object
+      title: CertificateRevokeRequest
+    CertificateRotateRequest:
+      properties:
+        valid_days:
+          type: integer
+          maximum: 3650.0
+          minimum: 1.0
+          title: Valid Days
+          default: 365
+      type: object
+      title: CertificateRotateRequest
+    CertificateVerifyResponse:
+      properties:
+        certificate_id:
+          type: string
+          format: uuid
+          title: Certificate Id
+        serial_number:
+          type: string
+          title: Serial Number
+        common_name:
+          type: string
+          title: Common Name
+        signature_valid:
+          type: boolean
+          title: Signature Valid
+        within_validity_window:
+          type: boolean
+          title: Within Validity Window
+        not_revoked:
+          type: boolean
+          title: Not Revoked
+        overall_valid:
+          type: boolean
+          title: Overall Valid
+        status:
+          type: string
+          title: Status
+      type: object
+      required:
+      - certificate_id
+      - serial_number
+      - common_name
+      - signature_valid
+      - within_validity_window
+      - not_revoked
+      - overall_valid
+      - status
+      title: CertificateVerifyResponse
+    ChannelComparisonMetric:
+      properties:
+        channel_id:
+          type: integer
+          title: Channel Id
+        channel_code:
+          type: string
+          title: Channel Code
+        candidate_mae_deg:
+          type: number
+          title: Candidate Mae Deg
+        baseline_mae_deg:
+          type: number
+          title: Baseline Mae Deg
+        candidate_rmse_deg:
+          type: number
+          title: Candidate Rmse Deg
+        baseline_rmse_deg:
+          type: number
+          title: Baseline Rmse Deg
+        candidate_p95_deg:
+          type: number
+          title: Candidate P95 Deg
+        baseline_p95_deg:
+          type: number
+          title: Baseline P95 Deg
+      type: object
+      required:
+      - channel_id
+      - channel_code
+      - candidate_mae_deg
+      - baseline_mae_deg
+      - candidate_rmse_deg
+      - baseline_rmse_deg
+      - candidate_p95_deg
+      - baseline_p95_deg
+      title: ChannelComparisonMetric
+    ChannelDriftTrend:
+      properties:
+        channel_id:
+          type: integer
+          title: Channel Id
+        channel_code:
+          type: string
+          title: Channel Code
+        sample_versions:
+          type: integer
+          title: Sample Versions
+        flat_slope_ohm_per_day:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Flat Slope Ohm Per Day
+        bent_slope_ohm_per_day:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Bent Slope Ohm Per Day
+        flat_drift_pct:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Flat Drift Pct
+        bent_drift_pct:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Bent Drift Pct
+        dynamic_range_change_pct:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Dynamic Range Change Pct
+        verdict:
+          type: string
+          enum:
+          - healthy
+          - recalibration_advised
+          - sensor_degraded
+          - insufficient_history
+          title: Verdict
+        snapshots:
+          items:
+            $ref: '#/components/schemas/CalibrationSnapshotPoint'
+          type: array
+          title: Snapshots
+      type: object
+      required:
+      - channel_id
+      - channel_code
+      - sample_versions
+      - flat_slope_ohm_per_day
+      - bent_slope_ohm_per_day
+      - flat_drift_pct
+      - bent_drift_pct
+      - dynamic_range_change_pct
+      - verdict
+      - snapshots
+      title: ChannelDriftTrend
+    ConvertedHardwareSpec:
+      properties:
+        name:
+          type: string
+          title: Name
+        metric_value:
+          type: number
+          title: Metric Value
+        metric_unit:
+          type: string
+          title: Metric Unit
+        converted_value:
+          type: number
+          title: Converted Value
+        converted_unit:
+          type: string
+          title: Converted Unit
+      type: object
+      required:
+      - name
+      - metric_value
+      - metric_unit
+      - converted_value
+      - converted_unit
+      title: ConvertedHardwareSpec
     DofChannelRead:
       properties:
         id:
@@ -2193,6 +3995,63 @@ components:
           title: Is Active
       type: object
       title: DofChannelUpdate
+    DofKinematicMetrics:
+      properties:
+        channel_id:
+          type: integer
+          title: Channel Id
+        channel_code:
+          type: string
+          title: Channel Code
+        sample_count:
+          type: integer
+          title: Sample Count
+        mae_deg:
+          type: number
+          title: Mae Deg
+        rmse_deg:
+          type: number
+          title: Rmse Deg
+        p95_error_deg:
+          type: number
+          title: P95 Error Deg
+        max_error_deg:
+          type: number
+          title: Max Error Deg
+        pearson_r:
+          type: number
+          title: Pearson R
+        phase_lag_ms:
+          type: number
+          title: Phase Lag Ms
+        peak_velocity:
+          type: number
+          title: Peak Velocity
+        velocity_unit:
+          type: string
+          title: Velocity Unit
+        mean_current_ma:
+          type: number
+          title: Mean Current Ma
+        peak_current_ma:
+          type: number
+          title: Peak Current Ma
+      type: object
+      required:
+      - channel_id
+      - channel_code
+      - sample_count
+      - mae_deg
+      - rmse_deg
+      - p95_error_deg
+      - max_error_deg
+      - pearson_r
+      - phase_lag_ms
+      - peak_velocity
+      - velocity_unit
+      - mean_current_ma
+      - peak_current_ma
+      title: DofKinematicMetrics
     DofReplayError:
       properties:
         channel_id:
@@ -2397,6 +4256,116 @@ components:
       - evaluated_at
       - notes
       title: EvaluationRead
+    EvaluationRunRequest:
+      properties:
+        candidate_model_id:
+          type: string
+          format: uuid
+          title: Candidate Model Id
+        baseline_model_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Baseline Model Id
+        notes:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Notes
+      type: object
+      required:
+      - candidate_model_id
+      title: EvaluationRunRequest
+    GdprAnonymizeResponse:
+      properties:
+        user_id:
+          type: string
+          format: uuid
+          title: User Id
+        anonymized_email:
+          type: string
+          title: Anonymized Email
+        anonymized_at:
+          type: string
+          format: date-time
+          title: Anonymized At
+        preserved_sessions_count:
+          type: integer
+          title: Preserved Sessions Count
+        preserved_calibrations_count:
+          type: integer
+          title: Preserved Calibrations Count
+        message:
+          type: string
+          title: Message
+      type: object
+      required:
+      - user_id
+      - anonymized_email
+      - anonymized_at
+      - preserved_sessions_count
+      - preserved_calibrations_count
+      - message
+      title: GdprAnonymizeResponse
+    GdprConsentRequest:
+      properties:
+        granted:
+          type: boolean
+          title: Granted
+          default: true
+        policy_version:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Policy Version
+      type: object
+      title: GdprConsentRequest
+    GdprRequestRead:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        user_id:
+          type: string
+          format: uuid
+          title: User Id
+        request_type:
+          type: string
+          title: Request Type
+        status:
+          type: string
+          title: Status
+        policy_version:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Policy Version
+        details:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Details
+        requested_by:
+          type: string
+          format: uuid
+          title: Requested By
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - id
+      - user_id
+      - request_type
+      - status
+      - policy_version
+      - details
+      - requested_by
+      - created_at
+      title: GdprRequestRead
     GloveCreate:
       properties:
         device_code:
@@ -2496,6 +4465,51 @@ components:
       - device_code
       - name
       title: GloveCreate
+    GloveDriftTrendResponse:
+      properties:
+        glove_id:
+          type: string
+          format: uuid
+          title: Glove Id
+        device_code:
+          type: string
+          title: Device Code
+        profile_count:
+          type: integer
+          title: Profile Count
+        overall_verdict:
+          type: string
+          enum:
+          - healthy
+          - recalibration_advised
+          - sensor_degraded
+          - insufficient_history
+          title: Overall Verdict
+        localized_message:
+          type: string
+          title: Localized Message
+        warning_threshold_pct:
+          type: number
+          title: Warning Threshold Pct
+        critical_threshold_pct:
+          type: number
+          title: Critical Threshold Pct
+        channels:
+          items:
+            $ref: '#/components/schemas/ChannelDriftTrend'
+          type: array
+          title: Channels
+      type: object
+      required:
+      - glove_id
+      - device_code
+      - profile_count
+      - overall_verdict
+      - localized_message
+      - warning_threshold_pct
+      - critical_threshold_pct
+      - channels
+      title: GloveDriftTrendResponse
     GloveRead:
       properties:
         id:
@@ -2902,6 +4916,132 @@ components:
           title: Is Active
       type: object
       title: HandUpdate
+    ImportDataRequest:
+      properties:
+        dry_run:
+          type: boolean
+          title: Dry Run
+          default: true
+        settings:
+          additionalProperties:
+            type: string
+          type: object
+          title: Settings
+        gloves:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Gloves
+        hands:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Hands
+      type: object
+      title: ImportDataRequest
+    ImportDataResponse:
+      properties:
+        dry_run:
+          type: boolean
+          title: Dry Run
+        settings_upserted:
+          type: integer
+          title: Settings Upserted
+        gloves_created:
+          type: integer
+          title: Gloves Created
+        hands_created:
+          type: integer
+          title: Hands Created
+        skipped_existing:
+          type: integer
+          title: Skipped Existing
+      type: object
+      required:
+      - dry_run
+      - settings_upserted
+      - gloves_created
+      - hands_created
+      - skipped_existing
+      title: ImportDataResponse
+    LocaleContextResponse:
+      properties:
+        metadata:
+          $ref: '#/components/schemas/LocaleMetadataRead'
+        unit_system:
+          type: string
+          enum:
+          - metric
+          - imperial
+          title: Unit System
+        timestamps:
+          additionalProperties:
+            type: string
+          type: object
+          title: Timestamps
+        localized_messages:
+          additionalProperties:
+            type: string
+          type: object
+          title: Localized Messages
+        sample_hardware_specs:
+          items:
+            $ref: '#/components/schemas/ConvertedHardwareSpec'
+          type: array
+          title: Sample Hardware Specs
+        rtl_preview_direction:
+          type: string
+          enum:
+          - ltr
+          - rtl
+          title: Rtl Preview Direction
+      type: object
+      required:
+      - metadata
+      - unit_system
+      - timestamps
+      - localized_messages
+      - sample_hardware_specs
+      - rtl_preview_direction
+      title: LocaleContextResponse
+    LocaleMetadataRead:
+      properties:
+        locale:
+          type: string
+          title: Locale
+        language:
+          type: string
+          title: Language
+        charset:
+          type: string
+          title: Charset
+        text_direction:
+          type: string
+          enum:
+          - ltr
+          - rtl
+          title: Text Direction
+        decimal_separator:
+          type: string
+          title: Decimal Separator
+        date_format:
+          type: string
+          title: Date Format
+        time_format:
+          type: string
+          title: Time Format
+      type: object
+      required:
+      - locale
+      - language
+      - charset
+      - text_direction
+      - decimal_separator
+      - date_format
+      - time_format
+      title: LocaleMetadataRead
     LoginRequest:
       properties:
         email:
@@ -3092,6 +5232,16 @@ components:
       - created_at
       - released_at
       title: ModelRead
+    ModelRollbackRequest:
+      properties:
+        target_model_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Target Model Id
+      type: object
+      title: ModelRollbackRequest
     ModelTrainRequest:
       properties:
         version_tag:
@@ -3106,7 +5256,7 @@ components:
           maxLength: 64
           minLength: 2
           title: Architecture
-          default: mlp_6x32x6_onnx
+          default: ridge_poly2_6dof
         latency_budget_ms:
           anyOf:
           - type: number
@@ -3133,6 +5283,41 @@ components:
         adapter_name:
           type: string
           title: Adapter Name
+        train_frame_count:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Train Frame Count
+        train_mae_deg:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Train Mae Deg
+        train_rmse_deg:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Train Rmse Deg
+        train_r2:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Train R2
+        best_lambda:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Best Lambda
+        cv_mae_deg:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Cv Mae Deg
+        inference_latency_ms:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Inference Latency Ms
       type: object
       required:
       - model
@@ -3190,6 +5375,83 @@ components:
           title: Description
       type: object
       title: ModelUpdate
+    OfflinePredictFrame:
+      properties:
+        glove_calibrated_norm:
+          items:
+            type: number
+          type: array
+          maxItems: 6
+          minItems: 6
+          title: Glove Calibrated Norm
+      type: object
+      required:
+      - glove_calibrated_norm
+      title: OfflinePredictFrame
+    OfflinePredictRequest:
+      properties:
+        frames:
+          items:
+            $ref: '#/components/schemas/OfflinePredictFrame'
+          type: array
+          maxItems: 500
+          minItems: 1
+          title: Frames
+      type: object
+      required:
+      - frames
+      title: OfflinePredictRequest
+    OfflinePredictResponse:
+      properties:
+        model_id:
+          type: string
+          format: uuid
+          title: Model Id
+        version_tag:
+          type: string
+          title: Version Tag
+        offline_control_boundary:
+          type: string
+          title: Offline Control Boundary
+          default: BR-C-01 (read-only offline simulation; no servo commands)
+        predictions:
+          items:
+            $ref: '#/components/schemas/OfflinePredictResultFrame'
+          type: array
+          title: Predictions
+      type: object
+      required:
+      - model_id
+      - version_tag
+      - predictions
+      title: OfflinePredictResponse
+    OfflinePredictResultFrame:
+      properties:
+        frame_index:
+          type: integer
+          title: Frame Index
+        candidate_angles_deg:
+          items:
+            type: number
+          type: array
+          title: Candidate Angles Deg
+        baseline_angles_deg:
+          items:
+            type: number
+          type: array
+          title: Baseline Angles Deg
+        delta_deg:
+          items:
+            type: number
+          type: array
+          title: Delta Deg
+      type: object
+      required:
+      - frame_index
+      - candidate_angles_deg
+      - baseline_angles_deg
+      - delta_deg
+      title: OfflinePredictResultFrame
     RegisterRequest:
       properties:
         email:
@@ -3520,6 +5782,82 @@ components:
       - measured_value
       - details
       title: SessionEventRead
+    SessionKinematicsResponse:
+      properties:
+        session_id:
+          type: string
+          format: uuid
+          title: Session Id
+        title:
+          type: string
+          title: Title
+        status:
+          type: string
+          title: Status
+        unit_system:
+          type: string
+          title: Unit System
+        duration_sec:
+          type: number
+          title: Duration Sec
+        fallback_duration_sec:
+          type: number
+          title: Fallback Duration Sec
+        fallback_ratio_pct:
+          type: number
+          title: Fallback Ratio Pct
+        overall_mae_deg:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Overall Mae Deg
+        overall_rmse_deg:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Overall Rmse Deg
+        peak_velocity:
+          type: number
+          title: Peak Velocity
+        velocity_limit:
+          type: number
+          title: Velocity Limit
+        velocity_unit:
+          type: string
+          title: Velocity Unit
+        peak_servo_current_ma:
+          type: number
+          title: Peak Servo Current Ma
+        contact_threshold_ma:
+          type: number
+          title: Contact Threshold Ma
+        quality_score:
+          type: number
+          title: Quality Score
+        per_channel:
+          items:
+            $ref: '#/components/schemas/DofKinematicMetrics'
+          type: array
+          title: Per Channel
+      type: object
+      required:
+      - session_id
+      - title
+      - status
+      - unit_system
+      - duration_sec
+      - fallback_duration_sec
+      - fallback_ratio_pct
+      - overall_mae_deg
+      - overall_rmse_deg
+      - peak_velocity
+      - velocity_limit
+      - velocity_unit
+      - peak_servo_current_ma
+      - contact_threshold_ma
+      - quality_score
+      - per_channel
+      title: SessionKinematicsResponse
     SessionRead:
       properties:
         id:
@@ -3661,6 +5999,26 @@ components:
       - overall_max_replay_error_deg
       - per_channel
       title: SessionReplayErrorReport
+    SessionTimeseriesResponse:
+      properties:
+        session_id:
+          type: string
+          format: uuid
+          title: Session Id
+        bucket_ms:
+          type: integer
+          title: Bucket Ms
+        points:
+          items:
+            $ref: '#/components/schemas/TimeseriesPoint'
+          type: array
+          title: Points
+      type: object
+      required:
+      - session_id
+      - bucket_ms
+      - points
+      title: SessionTimeseriesResponse
     SessionUpdate:
       properties:
         title:
@@ -3703,6 +6061,214 @@ components:
           title: Notes
       type: object
       title: SessionUpdate
+    SortPreviewRequest:
+      properties:
+        items:
+          items:
+            type: string
+          type: array
+          maxItems: 200
+          minItems: 1
+          title: Items
+        locale:
+          type: string
+          enum:
+          - uk-UA
+          - en-US
+          title: Locale
+          default: uk-UA
+      type: object
+      required:
+      - items
+      title: SortPreviewRequest
+    SortPreviewResponse:
+      properties:
+        locale:
+          type: string
+          enum:
+          - uk-UA
+          - en-US
+          title: Locale
+        charset:
+          type: string
+          title: Charset
+          default: UTF-8
+        text_direction:
+          type: string
+          enum:
+          - ltr
+          - rtl
+          title: Text Direction
+        sorted_items:
+          items:
+            type: string
+          type: array
+          title: Sorted Items
+      type: object
+      required:
+      - locale
+      - text_direction
+      - sorted_items
+      title: SortPreviewResponse
+    SystemDiagnosticsResponse:
+      properties:
+        postgres_version:
+          type: string
+          title: Postgres Version
+        timescaledb_version:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Timescaledb Version
+        hypertable_name:
+          type: string
+          title: Hypertable Name
+        hypertable_chunks:
+          type: integer
+          title: Hypertable Chunks
+        active_model_version:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Active Model Version
+        backup_count:
+          type: integer
+          title: Backup Count
+        active_certificates_count:
+          type: integer
+          title: Active Certificates Count
+        tables:
+          items:
+            $ref: '#/components/schemas/TableStat'
+          type: array
+          title: Tables
+      type: object
+      required:
+      - postgres_version
+      - timescaledb_version
+      - hypertable_name
+      - hypertable_chunks
+      - active_model_version
+      - backup_count
+      - active_certificates_count
+      - tables
+      title: SystemDiagnosticsResponse
+    SystemOverviewResponse:
+      properties:
+        total_sessions:
+          type: integer
+          title: Total Sessions
+        valid_sessions:
+          type: integer
+          title: Valid Sessions
+        failed_excluded_sessions:
+          type: integer
+          title: Failed Excluded Sessions
+        split_counts:
+          additionalProperties:
+            type: integer
+          type: object
+          title: Split Counts
+        exclusion_reason_counts:
+          additionalProperties:
+            type: integer
+          type: object
+          title: Exclusion Reason Counts
+        total_telemetry_samples:
+          type: integer
+          title: Total Telemetry Samples
+        safety_event_counts:
+          additionalProperties:
+            type: integer
+          type: object
+          title: Safety Event Counts
+        total_models:
+          type: integer
+          title: Total Models
+        active_model_version:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Active Model Version
+        mean_valid_replay_error_deg:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Mean Valid Replay Error Deg
+      type: object
+      required:
+      - total_sessions
+      - valid_sessions
+      - failed_excluded_sessions
+      - split_counts
+      - exclusion_reason_counts
+      - total_telemetry_samples
+      - safety_event_counts
+      - total_models
+      - active_model_version
+      - mean_valid_replay_error_deg
+      title: SystemOverviewResponse
+    SystemSettingRead:
+      properties:
+        key:
+          type: string
+          title: Key
+        value:
+          type: string
+          title: Value
+        value_type:
+          type: string
+          title: Value Type
+        description:
+          type: string
+          title: Description
+        updated_by:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Updated By
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+      type: object
+      required:
+      - key
+      - value
+      - value_type
+      - description
+      - updated_by
+      - updated_at
+      title: SystemSettingRead
+    SystemSettingUpdate:
+      properties:
+        value:
+          type: string
+          maxLength: 256
+          minLength: 1
+          title: Value
+      type: object
+      required:
+      - value
+      title: SystemSettingUpdate
+    TableStat:
+      properties:
+        table_name:
+          type: string
+          title: Table Name
+        row_count:
+          type: integer
+          title: Row Count
+        total_bytes:
+          type: integer
+          title: Total Bytes
+      type: object
+      required:
+      - table_name
+      - row_count
+      - total_bytes
+      title: TableStat
     TelemetryBatchCreate:
       properties:
         samples:
@@ -3866,6 +6432,44 @@ components:
       - servo_current_ma
       - servo_load_pct
       title: TelemetrySampleRead
+    TimeseriesPoint:
+      properties:
+        bucket_ts:
+          type: string
+          format: date-time
+          title: Bucket Ts
+        channel_id:
+          type: integer
+          title: Channel Id
+        channel_code:
+          type: string
+          title: Channel Code
+        mean_target_angle_deg:
+          type: number
+          title: Mean Target Angle Deg
+        mean_actual_angle_deg:
+          type: number
+          title: Mean Actual Angle Deg
+        mean_replay_error_deg:
+          type: number
+          title: Mean Replay Error Deg
+        mean_servo_current_ma:
+          type: number
+          title: Mean Servo Current Ma
+        sample_count:
+          type: integer
+          title: Sample Count
+      type: object
+      required:
+      - bucket_ts
+      - channel_id
+      - channel_code
+      - mean_target_angle_deg
+      - mean_actual_angle_deg
+      - mean_replay_error_deg
+      - mean_servo_current_ma
+      - sample_count
+      title: TimeseriesPoint
     TokenResponse:
       properties:
         access_token:
@@ -3917,6 +6521,61 @@ components:
       - full_name
       - password
       title: UserCreate
+    UserPreferencesRead:
+      properties:
+        preferred_locale:
+          type: string
+          enum:
+          - uk-UA
+          - en-US
+          title: Preferred Locale
+        preferred_timezone:
+          type: string
+          title: Preferred Timezone
+        preferred_unit_system:
+          type: string
+          enum:
+          - metric
+          - imperial
+          title: Preferred Unit System
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+      type: object
+      required:
+      - preferred_locale
+      - preferred_timezone
+      - preferred_unit_system
+      - updated_at
+      title: UserPreferencesRead
+    UserPreferencesUpdate:
+      properties:
+        preferred_locale:
+          anyOf:
+          - type: string
+            enum:
+            - uk-UA
+            - en-US
+          - type: 'null'
+          title: Preferred Locale
+        preferred_timezone:
+          anyOf:
+          - type: string
+            maxLength: 64
+            minLength: 1
+          - type: 'null'
+          title: Preferred Timezone
+        preferred_unit_system:
+          anyOf:
+          - type: string
+            enum:
+            - metric
+            - imperial
+          - type: 'null'
+          title: Preferred Unit System
+      type: object
+      title: UserPreferencesUpdate
     UserRead:
       properties:
         id:
@@ -3933,6 +6592,35 @@ components:
         is_active:
           type: boolean
           title: Is Active
+        preferred_locale:
+          type: string
+          title: Preferred Locale
+          default: uk-UA
+        preferred_timezone:
+          type: string
+          title: Preferred Timezone
+          default: Europe/Kyiv
+        preferred_unit_system:
+          type: string
+          title: Preferred Unit System
+          default: metric
+        gdpr_consent_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Gdpr Consent At
+        gdpr_consent_version:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Gdpr Consent Version
+        anonymized_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Anonymized At
         role:
           $ref: '#/components/schemas/RoleRead'
         created_at:

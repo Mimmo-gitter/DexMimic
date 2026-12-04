@@ -18,6 +18,13 @@ class TrainingArtifactResult:
     artifact_uri: str
     artifact_sha256: str
     adapter_name: str
+    train_frame_count: int | None = None
+    train_mae_deg: float | None = None
+    train_rmse_deg: float | None = None
+    train_r2: float | None = None
+    best_lambda: float | None = None
+    cv_mae_deg: float | None = None
+    inference_latency_ms: float | None = None
 
 
 @dataclass(frozen=True, slots=True)

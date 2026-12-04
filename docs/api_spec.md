@@ -1,4 +1,4 @@
-# DexMimic REST API Specification (v0.2.0)
+# DexMimic REST API Specification (v0.3.0)
 
 Machine-readable OpenAPI 3.1 schema: [`docs/openapi.yaml`](./openapi.yaml)  
 Interactive documentation (when server is running): `http://localhost:8000/docs` (Swagger UI) and `http://localhost:8000/redoc` (ReDoc).
@@ -97,7 +97,8 @@ Protected endpoints require an `Authorization: Bearer <jwt_token>` header obtain
 | `GET` | `/api/v1/sessions/{session_id}` | Any | Detailed session view with computed replay metrics, events, and optional summary |
 | `PATCH` | `/api/v1/sessions/{session_id}` | Owner / `researcher` / `maintainer` | Update metadata, `dataset_split`, or flag/unflag `failed_excluded` (`BR-I-01`) |
 | `DELETE` | `/api/v1/sessions/{session_id}` | Owner / `researcher` / `maintainer` | Delete session (cascades telemetry, events, summary) |
-| `POST` | `/api/v1/sessions/{session_id}/telemetry` | Any | Bulk ingest synchronized 6-DoF samples into TimescaleDB hypertable (checks tolerance `BR-I-01`) |
+| `POST` | `/api/v1/sessions/auto-split` | `researcher` / `maintainer` | Deterministically split unassigned `valid` sessions into `train` / `held_out` (skips `failed_excluded`) |
+| `POST` | `/api/v1/sessions/{session_id}/telemetry` | Any | Bulk ingest synchronized 6-DoF samples into TimescaleDB hypertable (auto-logs fault/clamp/overcurrent events & `BR-I-01`) |
 | `GET` | `/api/v1/sessions/{session_id}/telemetry` | Any | Query time-series samples (`channel_id`, `from_ts`, `to_ts`, `limit`, `offset`) with $V$, $R_{\text{flex}}$, $E_{\text{replay}}(t)$ |
 | `GET` | `/api/v1/sessions/{session_id}/replay-error` | Any | Overall & per-DoF mean/max/p95 replay error analytics (`BR-COMP-01`, `MF-9`) |
 | `GET` | `/api/v1/sessions/{session_id}/events` | Any | List safety, fallback, and sensor fault events (`BR-A-01`, `BR-A-02`) |
@@ -115,9 +116,45 @@ Protected endpoints require an `Authorization: Bearer <jwt_token>` header obtain
 | `GET` | `/api/v1/models` | Any | List models (`status`, `model_kind`, `is_active`) |
 | `GET` | `/api/v1/models/active` | Any | Fetch currently active released model manifest (Lab 4 edge sync) |
 | `POST` | `/api/v1/models` | `researcher` / `maintainer` | Register baseline or candidate learned model |
-| `POST` | `/api/v1/models/train` | `researcher` / `maintainer` | Invoke pluggable `ModelTrainerProtocol` over valid `train` sessions (Lab 3 seam) |
+| `POST` | `/api/v1/models/train` | `researcher` / `maintainer` | Train 12-feature `[u(t), Δu(t)]` model (`ridge_poly2_6dof` / `mlp_6x32x6`) with k-fold CV λ selection |
+| `POST` | `/api/v1/models/rollback` | `researcher` / `maintainer` | Roll back active translator to previous `released` version or `baseline-v1.0` |
 | `GET` | `/api/v1/models/{model_id}` | Any | Get translation model by ID |
-| `PATCH` | `/api/v1/models/{model_id}` | `researcher` / `maintainer` | Update status or transactionally activate a `released` model |
+| `PATCH` | `/api/v1/models/{model_id}` | `researcher` / `maintainer` | Update status or transactionally activate a `released` model (`rejected` models blocked) |
+| `GET` | `/api/v1/models/{model_id}/artifact` | Any | Download SHA-256 verified `json_weights` artifact (`X-Artifact-SHA256`) |
+| `POST` | `/api/v1/models/{model_id}/predict-offline` | Any | Read-only offline pose sequence comparison vs. numerical baseline (`BR-C-01`) |
+| `DELETE` | `/api/v1/models/{model_id}` | `researcher` / `maintainer` | Delete unreferenced translation model |
+| `GET` | `/api/v1/evaluations` | Any | List held-out candidate vs. baseline evaluation records |
+| `POST` | `/api/v1/evaluations/run` | `researcher` / `maintainer` | Run automated held-out evaluation vs. `NumericalBaselineTranslator` & enforce `BR-I-02` gate |
+| `POST` | `/api/v1/evaluations` | `researcher` / `maintainer` | Record evaluation manually and enforce `BR-I-02` gate |
+
+### 3.7 Analytics & Diagnostics (`MF-2`, `MF-9`)
+
+| Method | Path | Auth | Summary |
+|---|---|---|---|
+| `GET` | `/api/v1/analytics/overview` | Any | System-wide demonstration counts, exclusions, safety events & active model stats |
+| `GET` | `/api/v1/analytics/gloves/{glove_id}/drift-trend` | Any | OLS linear regression of flex resistance drift ($\Omega$/day, %) & localized verdict |
+| `GET` | `/api/v1/analytics/sessions/{session_id}/kinematics` | Any | Per-DoF MAE, RMSE, P95, Pearson $r$, phase lag, velocity/current margins & quality score $Q$ |
+| `GET` | `/api/v1/analytics/sessions/{session_id}/timeseries` | Any | TimescaleDB `time_bucket` downsampled trajectory points |
+
+### 3.8 Localization & Internationalization (`uk-UA` / `en-US`)
+
+| Method | Path | Auth | Summary |
+|---|---|---|---|
+| `GET` | `/api/v1/i18n/locale` | Any | Negotiated locale metadata (`UTF-8`, `ltr`/`rtl`), dual UTC/local time & unit conversions |
+| `GET` / `PATCH` | `/api/v1/i18n/preferences` | Any | Read or update user's preferred locale, IANA timezone & measurement unit system |
+| `POST` | `/api/v1/i18n/sort-preview` | Any | Locale-aware alphabetical collation (`uk-UA` `Г < Ґ < Д < Е < Є ... И < І < Ї` vs `en-US`) |
+
+### 3.9 Administration, Backups, Export/Import, GDPR & X.509 PKI
+
+| Method | Path | Auth | Summary |
+|---|---|---|---|
+| `GET` / `PATCH` | `/api/v1/admin/settings[/{key}]` | `maintainer` | Manage dynamic runtime thresholds & parameters with typed validation |
+| `GET` | `/api/v1/admin/audit-logs` | `maintainer` | Query immutable chronological security & admin audit trail |
+| `GET` | `/api/v1/admin/diagnostics` | `maintainer` | PostgreSQL version, TimescaleDB chunks & per-table size/row metrics |
+| `POST` / `GET` / `DELETE` | `/api/v1/admin/backups[/{id}]` | `maintainer` | Create, list, download (`.json.gz`), verify SHA-256, restore (`dry_run`), or delete snapshots |
+| `GET` / `POST` | `/api/v1/admin/export`, `/import` | `maintainer` | Export UTF-8 JSON/CSV (`exclude_failed`, `units`) & idempotent validated import |
+| `GET` / `POST` | `/api/v1/admin/certificates/*` | `maintainer` | Issue X.509 v3 Root CA/TLS/ESP32 certs, verify signatures, rotate, revoke & download CRL |
+| `POST` / `GET` | `/api/v1/gdpr/consent`, `/my-data`, `/erase-me` | Any | GDPR Art. 7 consent, Art. 15/20 data export & Art. 17 PII anonymization (`maintainer` endpoints also under `/admin/gdpr/users/{id}/*`) |
 | `DELETE` | `/api/v1/models/{model_id}` | `researcher` / `maintainer` | Delete unreferenced model |
 | `GET` | `/api/v1/evaluations` | Any | List held-out candidate vs. baseline evaluations (`?candidate_model_id=`) |
 | `POST` | `/api/v1/evaluations` | `researcher` / `maintainer` | Record held-out evaluation and apply `BR-I-02` gate (`candidate <= baseline`) |

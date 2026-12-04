@@ -18,7 +18,28 @@ from app.models.hardware import DofChannel
 from app.models.user import Role, User
 from scripts.seed_db import DOF_CHANNEL_SEEDS, ROLE_SEEDS
 
+DEFAULT_TEST_SETTINGS = [
+    ("replay_error_tolerance_deg", "10.0", "float", "BR-I-01 tolerance"),
+    ("hardware_fault_exclusion_threshold", "5", "int", "Hardware fault exclusion threshold"),
+    ("drift_warning_pct", "5.0", "float", "Drift warning %"),
+    ("drift_critical_pct", "15.0", "float", "Drift critical %"),
+    ("default_train_split_ratio", "0.80", "float", "Default train split ratio"),
+    ("default_locale", "uk-UA", "str", "Default locale"),
+    ("default_timezone", "Europe/Kyiv", "str", "Default timezone"),
+    ("default_unit_system", "metric", "str", "Default unit system"),
+    ("backup_retention_count", "10", "int", "Backup retention count"),
+]
+
 BACKEND_DIR = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture(scope="session", autouse=True)
+def isolate_runtime_storage(tmp_path_factory: pytest.TempPathFactory) -> None:
+    """Redirect model artifacts, backups, and PKI certs to isolated temp storage during tests."""
+    root = tmp_path_factory.mktemp("dexmimic_storage")
+    settings.model_artifacts_dir = str(root / "models")
+    settings.backups_dir = str(root / "backups")
+    settings.certificates_dir = str(root / "certs")
 
 
 @pytest.fixture(scope="session")
@@ -50,12 +71,21 @@ async def clean_db(test_session_factory) -> AsyncGenerator[AsyncSession, None]:
         await db.execute(
             text(
                 "TRUNCATE TABLE "
+                "gdpr_requests, managed_certificates, backup_records, audit_logs, system_settings, "
                 "episode_summaries, model_evaluations, session_events, telemetry_samples, "
                 "demonstration_sessions, translation_models, calibration_channel_params, "
                 "calibration_profiles, hand_devices, glove_devices, users "
                 "RESTART IDENTITY CASCADE;"
             )
         )
+        for s_key, s_val, s_type, s_desc in DEFAULT_TEST_SETTINGS:
+            await db.execute(
+                text(
+                    "INSERT INTO system_settings (key, value, value_type, description) "
+                    "VALUES (:k, :v, :t, :d) ON CONFLICT (key) DO NOTHING"
+                ),
+                {"k": s_key, "v": s_val, "t": s_type, "d": s_desc},
+            )
         # Ensure roles and dof_channels lookup tables exist
         for name, desc in ROLE_SEEDS:
             await db.execute(

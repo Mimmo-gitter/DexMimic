@@ -1,25 +1,28 @@
 [project]
 name = "dexmimic-backend"
-version = "0.2.0"
-description = "DexMimic Server-Side Database (PostgreSQL + TimescaleDB) & REST API (FastAPI + SQLAlchemy 2.0)"
+version = "0.3.0"
+description = "DexMimic Server-Side Database (PostgreSQL + TimescaleDB), Business Logic, ML Pipeline & Administration API"
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.14.0",
     "asyncpg>=0.30.0",
+    "cryptography>=44.0.0",
     "fastapi>=0.115.0",
     "greenlet>=3.1.1",
+    "httpx>=0.28.0",
+    "numpy>=2.2.0",
     "pwdlib[argon2]>=0.2.1",
     "pydantic[email]>=2.10.0",
     "pydantic-settings>=2.6.0",
     "pyjwt>=2.10.0",
     "pyyaml>=6.0.2",
     "sqlalchemy[asyncio]>=2.0.36",
+    "tzdata>=2025.1",
     "uvicorn[standard]>=0.32.0",
 ]
 
 [dependency-groups]
 dev = [
-    "httpx>=0.28.0",
     "pytest>=8.3.0",
     "pytest-asyncio>=0.25.0",
     "ruff>=0.8.0",

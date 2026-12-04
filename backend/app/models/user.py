@@ -42,6 +42,16 @@ class User(Base):
     """Authenticated platform user (operator, researcher, or maintainer)."""
 
     __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint(
+            "preferred_locale IN ('uk-UA', 'en-US')",
+            name="valid_user_locale",
+        ),
+        CheckConstraint(
+            "preferred_unit_system IN ('metric', 'imperial')",
+            name="valid_user_unit_system",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
@@ -64,6 +74,27 @@ class User(Base):
         default=True,
         server_default=text("true"),
     )
+    preferred_locale: Mapped[str] = mapped_column(
+        String(10),
+        nullable=False,
+        default="uk-UA",
+        server_default=text("'uk-UA'"),
+    )
+    preferred_timezone: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        default="Europe/Kyiv",
+        server_default=text("'Europe/Kyiv'"),
+    )
+    preferred_unit_system: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default="metric",
+        server_default=text("'metric'"),
+    )
+    gdpr_consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    gdpr_consent_version: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    anonymized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

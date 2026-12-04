@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.dependencies import get_current_user, require_roles
 from app.core.security import hash_password
+from app.models.admin import AuditLog
 from app.models.user import Role, User
 from app.repositories.user_repo import RoleRepository, UserRepository
 from app.schemas.user import RoleRead, UserCreate, UserRead, UserUpdate
@@ -40,7 +41,7 @@ async def list_users(
 )
 async def create_user(
     payload: UserCreate,
-    _maintainer: Annotated[User, Depends(require_roles("maintainer"))],
+    maintainer: Annotated[User, Depends(require_roles("maintainer"))],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> User:
     user_repo = UserRepository(db)
@@ -66,6 +67,16 @@ async def create_user(
         role_id=role.id,
     )
     created = await user_repo.add(user)
+    db.add(
+        AuditLog(
+            actor_id=maintainer.id,
+            action="user.create",
+            resource_type="user",
+            resource_id=str(created.id),
+            status="success",
+            details=f"email={payload.email}, role={payload.role_name}",
+        )
+    )
     await db.commit()
     loaded = await user_repo.get_by_id(created.id)
     assert loaded is not None
@@ -97,7 +108,7 @@ async def get_user(
 async def update_user(
     user_id: UUID,
     payload: UserUpdate,
-    _maintainer: Annotated[User, Depends(require_roles("maintainer"))],
+    maintainer: Annotated[User, Depends(require_roles("maintainer"))],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> User:
     user_repo = UserRepository(db)
@@ -118,6 +129,16 @@ async def update_user(
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid role.")
         user.role_id = role.id
 
+    db.add(
+        AuditLog(
+            actor_id=maintainer.id,
+            action="user.update",
+            resource_type="user",
+            resource_id=str(user_id),
+            status="success",
+            details=f"fields={sorted(payload.model_dump(exclude_unset=True).keys())}",
+        )
+    )
     await db.commit()
     refreshed = await user_repo.get_by_id(user_id)
     assert refreshed is not None
@@ -144,4 +165,14 @@ async def delete_user(
     if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
     await user_repo.delete(user)
+    db.add(
+        AuditLog(
+            actor_id=maintainer.id,
+            action="user.delete",
+            resource_type="user",
+            resource_id=str(user_id),
+            status="success",
+            details=f"deleted_email={user.email}",
+        )
+    )
     await db.commit()

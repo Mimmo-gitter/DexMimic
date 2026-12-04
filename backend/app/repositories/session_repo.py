@@ -25,7 +25,10 @@ class SessionRepository(BaseRepository[DemonstrationSession]):
         *,
         include_details: bool = False,
     ) -> DemonstrationSession | None:
-        opts = [selectinload(DemonstrationSession.glove)]
+        opts = [
+            selectinload(DemonstrationSession.glove),
+            selectinload(DemonstrationSession.hand),
+        ]
         if include_details:
             opts.extend(
                 [

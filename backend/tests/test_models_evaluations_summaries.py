@@ -109,16 +109,41 @@ async def test_models_evaluations_train_seam_and_summaries(
         },
     )
 
-    # Trigger Lab 3 training seam -> only 1 valid training session is used!
+    # Ingest complete 6-DoF synchronized telemetry into valid_sess so real ML trainer has frames
+    ingest_resp = await client.post(
+        f"/api/v1/sessions/{valid_sess['id']}/telemetry",
+        headers=op_h,
+        json={
+            "samples": [
+                {
+                    "recorded_at": f"2026-11-26T12:00:{sec:02d}Z",
+                    "channel_id": cid,
+                    "glove_adc_raw": 14500 + sec * 600 + cid * 30,
+                    "glove_calibrated_norm": round(min(1.0, 0.1 + sec * 0.12 + cid * 0.01), 4),
+                    "target_angle_deg": round(8.0 + sec * 9.0, 2),
+                    "actual_angle_deg": round(7.5 + sec * 8.8, 2),
+                    "servo_current_ma": 160.0 + sec * 12.0,
+                    "servo_load_pct": 20.0 + sec * 3.0,
+                }
+                for sec in range(1, 7)
+                for cid in range(1, 7)
+            ]
+        },
+    )
+    assert ingest_resp.status_code == 201
+
+    # Trigger Lab 3 real ML training -> only 1 valid training session is used!
     train_resp = await client.post(
         "/api/v1/models/train",
         headers=res_h,
-        json={"version_tag": "v0.3", "architecture": "mlp_6x32x6_onnx"},
+        json={"version_tag": "v0.3", "architecture": "ridge_poly2_6dof"},
     )
     assert train_resp.status_code == 201
     assert train_resp.json()["training_sessions_used"] == 1
+    assert train_resp.json()["train_frame_count"] == 6
     cand_v03 = train_resp.json()["model"]
     assert cand_v03["status"] == "candidate"
+    assert cand_v03["artifact_format"] == "json_weights"
 
     # Evaluate v0.3 vs baseline: 4.100 <= 5.200 -> passed_gate=True & status='approved'
     eval_pass = await client.post(
@@ -185,14 +210,14 @@ async def test_models_evaluations_train_seam_and_summaries(
         "status"
     ] == "rejected"
 
-    # Episode Summary (MF-10): auto-generate via stub adapter, read, update, delete
+    # Episode Summary (MF-10): auto-generate via DualModeEpisodeSummarizer, read, update, delete
     gen_sum = await client.post(
-        f"/api/v1/sessions/{valid_sess['id']}/summary",
+        f"/api/v1/sessions/{valid_sess['id']}/summary?lang=en-US",
         headers=res_h,
         json={},
     )
     assert gen_sum.status_code == 201
-    assert gen_sum.json()["llm_provider"] == "stub_offline"
+    assert gen_sum.json()["llm_provider"] == "dexmimic_nlg_offline"
     assert "Clean Train Episode" in gen_sum.json()["summary_text"]
 
     # Duplicate summary returns 409 Conflict

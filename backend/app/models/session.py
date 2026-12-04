@@ -22,7 +22,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.database import Base
 
 if TYPE_CHECKING:
-    from app.models.hardware import GloveDevice
+    from app.models.hardware import GloveDevice, HandDevice
 
 
 class DemonstrationSession(Base):
@@ -97,6 +97,7 @@ class DemonstrationSession(Base):
     )
 
     glove: Mapped[GloveDevice] = relationship()
+    hand: Mapped[HandDevice] = relationship()
     events: Mapped[list[SessionEvent]] = relationship(
         back_populates="session",
         cascade="all, delete-orphan",

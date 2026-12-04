@@ -65,7 +65,7 @@ class ModelRead(BaseModel):
 
 class ModelTrainRequest(BaseModel):
     version_tag: str = Field(..., min_length=2, max_length=32, examples=["v0.5-candidate"])
-    architecture: str = Field(default="mlp_6x32x6_onnx", min_length=2, max_length=64)
+    architecture: str = Field(default="ridge_poly2_6dof", min_length=2, max_length=64)
     latency_budget_ms: Decimal = Field(default=Decimal("20.00"), gt=0)
     description: str | None = None
 
@@ -74,6 +74,13 @@ class ModelTrainResponse(BaseModel):
     model: ModelRead
     training_sessions_used: int
     adapter_name: str
+    train_frame_count: int | None = None
+    train_mae_deg: float | None = None
+    train_rmse_deg: float | None = None
+    train_r2: float | None = None
+    best_lambda: float | None = None
+    cv_mae_deg: float | None = None
+    inference_latency_ms: float | None = None
 
 
 class EvaluationCreate(BaseModel):
@@ -104,3 +111,59 @@ class EvaluationRead(BaseModel):
     passed_gate: bool
     evaluated_at: datetime
     notes: str | None
+
+
+class EvaluationRunRequest(BaseModel):
+    candidate_model_id: UUID
+    baseline_model_id: UUID | None = None
+    notes: str | None = None
+
+
+class ChannelComparisonMetric(BaseModel):
+    channel_id: int
+    channel_code: str
+    candidate_mae_deg: float
+    baseline_mae_deg: float
+    candidate_rmse_deg: float
+    baseline_rmse_deg: float
+    candidate_p95_deg: float
+    baseline_p95_deg: float
+
+
+class AutomatedEvaluationResponse(BaseModel):
+    evaluation: EvaluationRead
+    candidate_status: str
+    held_out_frame_count: int
+    candidate_rmse_deg: float
+    baseline_rmse_deg: float
+    candidate_p95_deg: float
+    baseline_p95_deg: float
+    improvement_deg: float
+    paired_t_stat: float
+    per_channel: list[ChannelComparisonMetric]
+
+
+class ModelRollbackRequest(BaseModel):
+    target_model_id: UUID | None = None
+
+
+class OfflinePredictFrame(BaseModel):
+    glove_calibrated_norm: list[float] = Field(..., min_length=6, max_length=6)
+
+
+class OfflinePredictRequest(BaseModel):
+    frames: list[OfflinePredictFrame] = Field(..., min_length=1, max_length=500)
+
+
+class OfflinePredictResultFrame(BaseModel):
+    frame_index: int
+    candidate_angles_deg: list[float]
+    baseline_angles_deg: list[float]
+    delta_deg: list[float]
+
+
+class OfflinePredictResponse(BaseModel):
+    model_id: UUID
+    version_tag: str
+    offline_control_boundary: str = "BR-C-01 (read-only offline simulation; no servo commands)"
+    predictions: list[OfflinePredictResultFrame]

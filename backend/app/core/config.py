@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "DexMimic REST API"
-    app_version: str = "0.2.0"
+    app_version: str = "0.3.0"
 
     database_url: str = "postgresql+asyncpg://dexmimic:dexmimic_dev_pass@127.0.0.1:5433/dexmimic"
     test_database_url: str = (
@@ -25,6 +25,19 @@ class Settings(BaseSettings):
     jwt_access_token_expire_minutes: int = 120
 
     replay_error_tolerance_deg: float = 10.0
+
+    model_artifacts_dir: str = "storage/models"
+    backups_dir: str = "storage/backups"
+    certificates_dir: str = "storage/certs"
+
+    default_locale: str = "uk-UA"
+    default_timezone: str = "Europe/Kyiv"
+    default_unit_system: str = "metric"
+    gdpr_policy_version: str = "1.0"
+
+    llm_api_base_url: str | None = None
+    llm_api_key: str | None = None
+    llm_model_name: str = "gpt-4o-mini"
 
 
 @lru_cache
