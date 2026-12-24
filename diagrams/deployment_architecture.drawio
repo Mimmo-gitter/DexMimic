@@ -1,0 +1,197 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" type="device">
+  <diagram id="dexmimic-deployment" name="UML Deployment — DexMimic 5-Service Stack">
+    <mxGraphModel dx="1660" dy="1080" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1660" pageHeight="1080" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title" value="UML-діаграма розгортання системи DexMimic (Docker Compose 5 сервісів + автономний контур BR-C-01)" style="text;html=1;align=center;verticalAlign=middle;fontStyle=1;fontSize=15.5;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="120" y="14" width="1420" height="32" as="geometry" />
+        </mxCell>
+
+        <!-- Offline Control Boundary BR-C-01 -->
+        <mxCell id="zone_brc" value="Межа безпеки BR-C-01 — Автономний контур реального часу (ОФЛАЙН)" style="rounded=1;whiteSpace=wrap;html=1;verticalAlign=top;align=center;fontStyle=1;fontSize=12;fillColor=#fffbeb;strokeColor=#b45309;strokeWidth=2.2;dashed=1;dashPattern=8 5;spacingTop=10;fontColor=#78350f;" vertex="1" parent="1">
+          <mxGeometry x="25" y="64" width="415" height="968" as="geometry" />
+        </mxCell>
+
+        <!-- Hardware Device: Glove -->
+        <mxCell id="dev_glove" value="«device»&#10;Seeed XIAO ESP32-C3 (Сенсорна рукавичка)&#10;───────────────────────────&#10;• 2× ADS1115 (I2C: 0x48, 0x49, 16-біт)&#10;• 6× Spectra Symbol FS-L-055 (R_pullup=22 кОм)&#10;• Опитування 50 Гц + фільтр EMA (α = 0,22)&#10;• Перевірка обриву (≥3,15 В) / КЗ (≤0,20 В)&#10;• Firmware: glove_esp32c3 v1.2.0 (OTA)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dbeafe;strokeColor=#1e40af;strokeWidth=1.8;fontSize=10.6;align=left;spacingLeft=12;verticalAlign=middle;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="50" y="128" width="365" height="190" as="geometry" />
+        </mxCell>
+
+        <!-- Hardware Device: Hand -->
+        <mxCell id="dev_hand" value="«device»&#10;Waveshare ESP32-S3 16MB (Контролер руки)&#10;───────────────────────────&#10;• 6× сервоприводів Feetech STS3215 (UART)&#10;• Незмінний SafetyLayer (BR-C-01 / BR-A-01):&#10;  – кут [0°..80°], швидкість ≤ 120°/с&#10;  – струм: контакт 500 мА / ліміт 800 мА&#10;  – link-loss watchdog: 150 мс → HOLD&#10;• Firmware: hand_esp32s3 v1.2.0 (OTA)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fef3c7;strokeColor=#92400e;strokeWidth=1.8;fontSize=10.6;align=left;spacingLeft=12;verticalAlign=middle;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="50" y="458" width="365" height="205" as="geometry" />
+        </mxCell>
+
+        <!-- Power subsystem -->
+        <mxCell id="dev_pwr" value="«power» Живлення рукавички&#10;Option A: USB-C 5 В (лабораторний режим)&#10;Option B: 1S LiPo 650 мА·год (SC-4: 10–15 год)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f1f5f9;strokeColor=#475569;strokeWidth=1.4;fontSize=10.3;align=left;spacingLeft=12;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="50" y="730" width="365" height="90" as="geometry" />
+        </mxCell>
+
+        <mxCell id="note_no_ctrl" value="ЗАБОРОНА BR-C-01:&#10;Із Docker-хосту та Web-клієнта НЕМАЄ&#10;прямих команд керування сервами.&#10;Дозволено лише асинхронний обмін&#10;телеметрією, калібрування, ваги та OTA." style="shape=note;whiteSpace=wrap;html=1;size=16;fillColor=#fee2e2;strokeColor=#991b1b;strokeWidth=1.5;fontSize=10.2;align=left;spacingLeft=10;fontColor=#7f1d1d;" vertex="1" parent="1">
+          <mxGeometry x="50" y="860" width="365" height="140" as="geometry" />
+        </mxCell>
+
+        <!-- Docker Compose Host -->
+        <mxCell id="zone_docker" value="«executionEnvironment» Docker Compose Host (docker-compose.yml)" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=center;fontStyle=1;fontSize=13;fillColor=#f8fafc;strokeColor=#334155;strokeWidth=2;spacingTop=10;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="480" y="64" width="885" height="968" as="geometry" />
+        </mxCell>
+
+        <!-- Bridge Network dexmimic-net -->
+        <mxCell id="zone_net" value="«network» Docker bridge: dexmimic-net" style="rounded=1;whiteSpace=wrap;html=1;verticalAlign=top;align=left;spacingLeft=14;fontStyle=1;fontSize=11.5;fillColor=#eff6ff;strokeColor=#1d4ed8;strokeWidth=1.5;dashed=1;dashPattern=6 4;spacingTop=8;fontColor=#1e3a8a;" vertex="1" parent="1">
+          <mxGeometry x="505" y="108" width="835" height="698" as="geometry" />
+        </mxCell>
+
+        <!-- 5 Containers -->
+        <mxCell id="node_web" value="«container» dexmimic-web&#10;nginx:1.27-alpine  [:3000 → :80]&#10;──────────────────────&#10;• React 19 + TypeScript SPA (uk-UA / en-US)&#10;• Reverse proxy: /api/ → api:8000&#10;• Proxy /health → api:8000/health&#10;• Proxy /edge/ → iot-edge:8090 (WS upgrade)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#1e40af;strokeWidth=1.8;fontSize=10.3;align=left;spacingLeft=11;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="530" y="155" width="355" height="145" as="geometry" />
+        </mxCell>
+
+        <mxCell id="node_api" value="«container» dexmimic-api&#10;FastAPI / Python 3.12  [:8000 → :8000]&#10;──────────────────────&#10;• REST API v0.4.0 (OpenAPI 3.1, CORS)&#10;• JWT + Argon2id RBAC, i18n, GDPR, X.509 PKI&#10;• ML-пайплайн (Ridge/MLP, BR-I-02)&#10;• OTA /api/v1/firmware/* (SHA-256)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f0fdf4;strokeColor=#166534;strokeWidth=1.8;fontSize=10.3;align=left;spacingLeft=11;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="960" y="155" width="355" height="145" as="geometry" />
+        </mxCell>
+
+        <mxCell id="node_edge" value="«container» dexmimic-iot-edge&#10;Python 3.12 HIL Runtime  [:8090 → :8090]&#10;──────────────────────&#10;• Цикл 50 Гц + WS /edge/ws/telemetry&#10;• NumPy-інференс + BR-A-02 Watchdog (20 мс)&#10;• Локальний SafetyLayer (BR-C-01 / BR-A-01)&#10;• HTTP sync, paho-mqtt, CLI та SQLite spool" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fffbeb;strokeColor=#b45309;strokeWidth=1.8;fontSize=10.3;align=left;spacingLeft=11;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="530" y="392" width="355" height="150" as="geometry" />
+        </mxCell>
+
+        <mxCell id="node_mqtt" value="«container» dexmimic-mosquitto&#10;eclipse-mosquitto:2  [:1883 / :9001]&#10;──────────────────────&#10;• Слухач 1883: MQTT TCP (QoS 0 / 1, LWT)&#10;• Слухач 9001: MQTT over WebSockets&#10;• Персистентність у /mosquitto/data/&#10;• Топіки status, telemetry/live, alerts, command" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fdf2f8;strokeColor=#9d174d;strokeWidth=1.8;fontSize=10.3;align=left;spacingLeft=11;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="960" y="392" width="355" height="150" as="geometry" />
+        </mxCell>
+
+        <mxCell id="node_db" value="«container» dexmimic-timescaledb&#10;timescale/timescaledb:latest-pg16  [:5433 → :5432]&#10;───────────────────────────&#10;• 17 реляційних таблиць (сувора 3NF) + view session_replay_metrics&#10;• Гіпертаблиця telemetry_samples (чанки 7 діб, time_bucket)&#10;• Тестова БД: dexmimic_test (init-dbs.sql)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fef3c7;strokeColor=#92400e;strokeWidth=1.8;fontSize=10.4;align=left;spacingLeft=12;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="720" y="625" width="440" height="145" as="geometry" />
+        </mxCell>
+
+        <!-- Named Volumes -->
+        <mxCell id="vol_label" value="Іменовані томи Docker (Named Volumes — персистентне сховище):" style="text;html=1;align=left;verticalAlign=middle;fontStyle=1;fontSize=11.2;fontColor=#334155;" vertex="1" parent="1">
+          <mxGeometry x="515" y="818" width="520" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="vol_iot" value="iot_data&#10;/data&#10;(config.json,&#10;offline_spool.db)" style="shape=cylinder3;whiteSpace=wrap;html=1;size=14;fillColor=#fffbeb;strokeColor=#b45309;strokeWidth=1.5;fontSize=9.8;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="520" y="852" width="175" height="145" as="geometry" />
+        </mxCell>
+        <mxCell id="vol_api" value="api_storage&#10;/app/storage&#10;(models, firmware,&#10;backups, certs)" style="shape=cylinder3;whiteSpace=wrap;html=1;size=14;fillColor=#f0fdf4;strokeColor=#166534;strokeWidth=1.5;fontSize=9.8;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="725" y="852" width="180" height="145" as="geometry" />
+        </mxCell>
+        <mxCell id="vol_mqtt" value="mosquitto_data&#10;/mosquitto/data/&#10;(retained msgs,&#10;broker state)" style="shape=cylinder3;whiteSpace=wrap;html=1;size=14;fillColor=#fdf2f8;strokeColor=#9d174d;strokeWidth=1.5;fontSize=9.8;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="935" y="852" width="180" height="145" as="geometry" />
+        </mxCell>
+        <mxCell id="vol_pg" value="pgdata&#10;/var/lib/postgresql&#10;/data (WAL,&#10;TSDB chunks)" style="shape=cylinder3;whiteSpace=wrap;html=1;size=14;fillColor=#fef3c7;strokeColor=#92400e;strokeWidth=1.5;fontSize=9.8;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="1145" y="852" width="180" height="145" as="geometry" />
+        </mxCell>
+
+        <!-- External Clients -->
+        <mxCell id="ext_browser" value="«client»&#10;Веб-браузер&#10;(Оператор / Дослідник&#10;/ Мейнтейнер)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dbeafe;strokeColor=#1e40af;strokeWidth=1.6;fontSize=10.5;fontStyle=1;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="1405" y="168" width="225" height="118" as="geometry" />
+        </mxCell>
+        <mxCell id="ext_llm" value="«external»&#10;LLM API-сервіс&#10;(опціонально, MF-10,&#10;read-only резюме)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f1f5f9;strokeColor=#475569;strokeWidth=1.5;dashed=1;fontSize=10.3;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="1405" y="398" width="225" height="118" as="geometry" />
+        </mxCell>
+        <mxCell id="ext_ports" value="Опубліковані порти хосту:&#10;• :3000 → Web UI (Nginx)&#10;• :8000 → FastAPI /docs&#10;• :8090 → IoT Edge Gateway&#10;• :1883 → MQTT (TCP)&#10;• :9001 → MQTT (WebSocket)&#10;• :5433 → TimescaleDB" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#64748b;strokeWidth=1.3;fontSize=10.1;align=left;spacingLeft=10;fontColor=#1e293b;" vertex="1" parent="1">
+          <mxGeometry x="1405" y="625" width="225" height="175" as="geometry" />
+        </mxCell>
+
+        <!-- Connections -->
+        <!-- ESP-NOW C3 <-> S3 -->
+        <mxCell id="c_espnow" value="ESP-NOW 2,4 ГГц&#10;GlovePacketV1 (24 Б, 50 Гц, CRC-16)" style="endArrow=classic;startArrow=classic;html=1;strokeColor=#b45309;strokeWidth=2.1;fontSize=9.6;fontStyle=1;labelBackgroundColor=#fffbeb;fontColor=#78350f;" edge="1" parent="1" source="dev_glove" target="dev_hand">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <!-- Glove -> Edge -->
+        <mxCell id="c_g_edge" value="HIL / USB /&#10;Wi-Fi sync" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;startArrow=classic;html=1;strokeColor=#1e40af;strokeWidth=1.5;dashed=1;fontSize=9.3;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="dev_glove" target="node_edge">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="462" y="223" />
+              <mxPoint x="462" y="438" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <!-- Hand -> Edge -->
+        <mxCell id="c_h_edge" value="телеметрія /&#10;OTA SHA-256" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;startArrow=classic;html=1;strokeColor=#92400e;strokeWidth=1.5;dashed=1;fontSize=9.3;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="dev_hand" target="node_edge">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="462" y="560" />
+              <mxPoint x="462" y="492" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <!-- Browser -> Web -->
+        <mxCell id="c_br_web" value="HTTP / WS :3000" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;startArrow=classic;html=1;strokeColor=#1e40af;strokeWidth=1.8;fontSize=9.6;fontStyle=1;labelBackgroundColor=#eff6ff;" edge="1" parent="1" source="ext_browser" target="node_web">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1382" y="138" />
+              <mxPoint x="708" y="138" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <!-- Web -> API -->
+        <mxCell id="c_web_api" value="HTTP /api/&#10;JWT JSON" style="endArrow=classic;startArrow=classic;html=1;strokeColor=#166534;strokeWidth=1.6;fontSize=9.6;labelBackgroundColor=#eff6ff;" edge="1" parent="1" source="node_web" target="node_api">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <!-- Web -> Edge -->
+        <mxCell id="c_web_edge" value="HTTP + WS&#10;/edge/*" style="endArrow=classic;startArrow=classic;html=1;strokeColor=#b45309;strokeWidth=1.6;fontSize=9.6;labelBackgroundColor=#eff6ff;" edge="1" parent="1" source="node_web" target="node_edge">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <!-- Edge -> API -->
+        <mxCell id="c_edge_api" value="REST (JWT)&#10;ваги / OTA" style="endArrow=classic;startArrow=classic;html=1;strokeColor=#166534;strokeWidth=1.5;fontSize=9.4;labelBackgroundColor=#eff6ff;" edge="1" parent="1" source="node_edge" target="node_api">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <!-- Edge -> MQTT -->
+        <mxCell id="c_edge_mqtt" value="MQTT :1883&#10;QoS 0/1" style="endArrow=classic;startArrow=classic;html=1;strokeColor=#9d174d;strokeWidth=1.6;fontSize=9.5;labelBackgroundColor=#eff6ff;" edge="1" parent="1" source="node_edge" target="node_mqtt">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <!-- API -> TimescaleDB -->
+        <mxCell id="c_api_db" value="asyncpg&#10;:5432" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;startArrow=classic;html=1;strokeColor=#92400e;strokeWidth=1.7;fontSize=9.5;labelBackgroundColor=#eff6ff;exitX=1;exitY=0.75;entryX=1;entryY=0.35;" edge="1" parent="1" source="node_api" target="node_db">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1330" y="264" />
+              <mxPoint x="1330" y="676" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <!-- API -> LLM -->
+        <mxCell id="c_api_llm" value="HTTPS" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;html=1;strokeColor=#475569;strokeWidth=1.4;dashed=1;fontSize=9.5;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="node_api" target="ext_llm">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1380" y="210" />
+              <mxPoint x="1380" y="457" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <!-- Volume mounts -->
+        <mxCell id="c_v_iot" style="endArrow=none;dashed=1;html=1;strokeColor=#b45309;strokeWidth=1.4;exitX=0.22;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="node_edge" target="vol_iot">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c_v_api" style="endArrow=none;dashed=1;html=1;strokeColor=#166534;strokeWidth=1.5;exitX=0.08;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="node_api" target="vol_api">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="988" y="346" />
+              <mxPoint x="922" y="346" />
+              <mxPoint x="922" y="592" />
+              <mxPoint x="698" y="592" />
+              <mxPoint x="698" y="806" />
+              <mxPoint x="815" y="806" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c_v_mqtt" style="endArrow=none;dashed=1;html=1;strokeColor=#9d174d;strokeWidth=1.5;exitX=0.72;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="node_mqtt" target="vol_mqtt">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1216" y="796" />
+              <mxPoint x="1025" y="796" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c_v_pg" style="endArrow=none;dashed=1;html=1;strokeColor=#92400e;strokeWidth=1.4;exitX=0.92;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="node_db" target="vol_pg">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1125" y="795" />
+              <mxPoint x="1235" y="795" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

@@ -1,0 +1,697 @@
+МІНІСТЕРСТВО ОСВІТИ І НАУКИ УКРАЇНИ
+ХАРКІВСЬКИЙ НАЦІОНАЛЬНИЙ УНІВЕРСИТЕТ РАДІОЕЛЕКТРОНІКИ
+Факультет комп’ютерних наук
+Кафедра програмної інженерії
+ЗВІТ
+з лабораторної роботи № 5
+з дисципліни: «Аналіз та рефакторінг коду»
+на тему: «Розгортання програмної системи та демонстрація її роботи»
+ | Виконав: ст. гр. ПЗПІ-24-2 Гонтаренко Дмитро Олексійович Перевірив: доцент кафедри ПІ Лещинський В.О.
+
+Харків 2026
+1 МЕТА РОБОТИ ТА ЗАВДАННЯ
+1.1 Мета лабораторної роботи
+Метою лабораторної роботи № 5 є інтеграційне розгортання, конфігурування та комплексна верифікація програмної системи DexMimic у середовищі Docker Compose, а також демонстрація виконання вимог Vision & Scope v1.1. Робота об’єднує серверну частину й БД (ЛР № 2–3), IoT Edge-клієнт ESP32-C3/S3 (ЛР № 4), брокер Mosquitto 2 та Web-демонстраційний клієнт за зворотним проксі Nginx.
+1.2 Постановка завдань і межі демонстрації
+Для досягнення мети визначено такі завдання:
+— оркестрація п’яти сервісів (TimescaleDB/PG 16, Mosquitto 2, FastAPI v0.4.0, IoT Edge v0.4.0, React 19 + Nginx) із healthcheck і чотирма томами;
+— налаштування проксі (REST, WS, health), CORS, i18n (uk-UA/en-US) і меж BR-C-01;
+— автотестування (Backend pytest, IoT Edge pytest, Web Vitest + Vite) та ruff;
+— жива E2E-верифікація MF-1..MF-10, BR-F/C/A/COMP/I, SC-4, бекапів, PKI і GDPR;
+— демонстрація Web-клієнта на живих даних та оцінка точності й стабільності.
+Межі демонстрації: нативний мобільний клієнт і відеозапис екрана не входять до обсягу роботи; демонстрацію виконано через зв’язку Backend API, IoT Edge та Web-клієнта.
+2 ІНЖЕНЕРНІ РІШЕННЯ РОЗГОРТАННЯ ТА АРХІТЕКТУРА СИСТЕМИ
+2.1 Обґрунтування вибору технологічного стеку
+Вибір технологій для розгортання DexMimic зумовлений поєднанням жорсткого контуру безпеки реального часу (BR-C-01, автономна робота ESP32-C3/ESP32-S3 із затримкою інференсу не більше 20 мс) та потреб тривалого зберігання синхронізованої 6-DoF телеметрії, відтворюваності ML-експериментів і зручного веб-інтерфейсу оператора. Зведене обґрунтування наведено в таблиці 2.1.
+Таблиця 2.1 — Обґрунтування вибору технологічного стеку розгортання DexMimic
+Підсистема | Обрана технологія | Роль у системі та інженерне обґрунтування
+Сховище даних | PostgreSQL 16.16 + TimescaleDB 2.32.1 | Нормалізовані (3NF) таблиці паспортів пристроїв, калібрувань, ML-моделей, RBAC і журналів аудиту разом із гіпертаблицею telemetry_samples (time_bucket, партиціювання за часом для 50 Гц потоків).
+Брокер повідомлень | Eclipse Mosquitto 2 (MQTT TCP / WS) | Легковаговий брокер QoS 0/1 з підтримкою LWT і retained-статусу пристроїв для транспорту 10 Гц телеметрії, команд конфігурації та сповіщень про порушення BR-C-01.
+Серверне API | FastAPI v0.4.0 + Python 3.12 + uv | Асинхронний REST API (OpenAPI 3.1), SQLAlchemy 2.0 + asyncpg, Alembic, Argon2id/JWT RBAC, NumPy ML-пайплайн, X.509 PKI (cryptography) та GDPR; uv гарантує детерміноване відтворення залежностей у контейнері.
+IoT Edge-клієнт | Python HIL Runtime + PlatformIO C++17 | Контейнеризований Edge-шлюз v0.4.0 із детермінованим циклом 50 Гц, локальним NumPy-інференсом (dexmimic.weights.v1), SQLite-буфером (WAL), SafetyLayer та перевіреним C++17 прошивковим таргетом ESP32-C3/S3.
+Web-клієнт і шлюз | React 19 + TypeScript + Vite + Nginx 1.27 | SPA-інтерфейс із двомовністю (uk-UA / en-US), графіками Recharts і WebSocket-консоллю; Nginx роздає оптимізовану статику та проксіює /api/, /health і /edge/ (включно з WS Upgrade) через єдиний порт 3000.
+Оркестрація | Docker Compose v2 (bridge-мережа) | Однокомандний запуск п’яти ізольованих контейнерів із порядком старту depends_on за станом healthcheck та персистентним збереженням стану в іменованих томах.
+
+2.2 Контейнерна топологія Docker Compose та конфігурація середовища
+У файлі docker-compose.yml (додаток А, лістинг А.1) описано п’ять сервісів, об’єднаних у приватну мостову мережу dexmimic-net. Усі міжсервісні звернення виконуються за внутрішніми DNS-іменами (db, mqtt, api, iot-edge), а на хост експортуються лише необхідні демонстраційні та діагностичні порти. Стан системи відокремлено від життєвого циклу контейнерів за допомогою чотирьох іменованих томів: pgdata, mosquitto_data, api_storage та iot_data. Параметри сервісів зведено в таблиці 2.2.
+Таблиця 2.2 — Контейнерна топологія Docker Compose та параметри середовища
+Сервіс / контейнер | Образ / збірка | Порти (хост:конт.) | Залежності та healthcheck | Іменований том / ключові змінні
+db dexmimic-timescaledb | timescale/timescaledb: latest-pg16 | 5433:5432 | pg_isready (5 с × 15) | pgdata (/var/lib/postgresql/data); init-dbs.sql; POSTGRES_DB
+mqtt dexmimic-mosquitto | eclipse-mosquitto:2 | 1883:1883 9001:9001 | mosquitto_sub $SYS/# (10 с) | mosquitto_data (/mosquitto/data); mosquitto.conf (ro)
+api dexmimic-api | ./backend/Dockerfile (FastAPI v0.4.0) | 8000:8000 | db: healthy; GET /health | api_storage (/app/storage); DATABASE_URL, JWT_*, CORS_ORIGINS, DEFAULT_LOCALE=uk-UA
+iot-edge dexmimic-iot-edge | ./iot/edge_client/ Dockerfile (v0.4.0) | 8090:8090 | api & mqtt: healthy; GET /health | iot_data (/data); EDGE_DEVICE_CODE=GLOVE-XIAO-01, EDGE_SAMPLING_RATE_HZ=50
+web dexmimic-web | ./web/Dockerfile (Nginx + Vite dist) | 3000:80 | api & iot-edge: healthy; wget / | Статика /usr/share/nginx/html; nginx.conf (проксі /api, /edge, WS)
+
+Змінна CORS_ORIGINS містить адреси localhost і 127.0.0.1 на портах 3000 та 5173, а заголовки X-Artifact-SHA256, X-Firmware-SHA256 і Content-Disposition явно відкрито через expose_headers у FastAPI, що дозволяє Web-клієнту та Edge-рантайму верифікувати контрольні суми завантажених ваг і прошивок без порушень політики браузера. На рівні Nginx забезпечено обмеження client_max_body_size 25m, таймаути читання 120 с для аналітичних і тренувальних запитів та 3 600 с для тривалих WebSocket-потоків телеметрії.
+2.3 UML-діаграма розгортання та архітектура взаємодії підсистем
+Розподіл компонентів між апаратним автономним контуром реального часу (межа безпеки BR-C-01), Docker-хостом із п’ятьма контейнерами, іменованими томами та клієнтським веб-браузером зображено на UML-діаграмі розгортання (рисунок 2.1).
+Рисунок 2.1 — UML-діаграма розгортання програмної системи DexMimic (Docker Compose)
+Наскрізна взаємодія компонентів від захоплення 6-DoF відліків АЦП ADS1115 (50 Гц) до офлайн-інференсу з watchdog-резервуванням BR-A-02, буферизації SQLite, публікації MQTT та відображення аналітики у Web-клієнті проілюстрована на рисунку 2.2.
+Рисунок 2.2 — Наскрізна діаграма взаємодії компонентів DexMimic
+Ключові структури даних, які зв’язують вбудований вузол, Edge-шлюз, брокер MQTT і серверне API — 24-байтний бінарний кадр GlovePacketV1 (CRC-16/CCITT), схема артефакту ваг dexmimic.weights.v1 із перевіркою SHA-256, контракти топіків MQTT і локальна SQLite-черга offline_spool.db — наведені на рисунку 2.3.
+Рисунок 2.3 — Структури даних IoT-клієнта, топіків MQTT та ваг моделі
+3 РЕАЛІЗАЦІЯ КЛЮЧОВИХ КОМПОНЕНТІВ ТА WEB-ДЕМОНСТРАЦІЙНИЙ КЛІЄНТ
+3.1 Організація серверної, IoT- та веб-підсистем
+Програмний код монорепозиторію DexMimic структуровано на три незалежні, але строго узгоджені за контрактами підсистеми: backend/ (FastAPI v0.4.0 з чотиришаровим поділом api/v1 → schemas → services → repositories → models), iot/edge_client/ (автономний Edge-рантайм v0.4.0 із локальним FastAPI-шлюзом, SafetyLayer, paho-mqtt, httpx-синхронізатором і SQLite WAL-буфером) та web/ (React 19 + TypeScript SPA з сімома функціональними сторінками: LoginPage, DashboardPage, CalibrationsPage, SessionsPage, ModelsPage, IotConsolePage, AdminPage).
+Єдина точка входу Web-клієнта (порт 3000) реалізована засобами Nginx: API-запити маршрутизуються на http://api:8000/api/, запити телеметрії та сценаріїв IoT — на http://iot-edge:8090/edge/, а живий потік даних 50 Гц передається через WebSocket /edge/ws/ із заголовками Upgrade та Connection. Повні конфігураційні файли docker-compose.yml і web/nginx.conf наведено у додатку А (лістинги А.1 і А.2).
+3.2 Програмна реалізація ключових механізмів
+На серверному рівні бізнес-логіку контролю випуску моделей (BR-I-02) інкапсульовано у ModelService (backend/app/services/model_service.py). Метод create_evaluation() порівнює середню похибку кандидата на відкладеній (held-out) вибірці із числовим бейзлайном і автоматично переводить статус моделі у approved або rejected із записом у незмінний журнал аудиту. Автоматичний прогін run_automated_evaluation() додатково верифікує SHA-256 артефакту ваг перед обчисленням MAE/RMSE/P95. Фрагмент реалізації наведено у лістингу 3.1.
+Лістинг 3.1 — Гейт випуску ML-моделей BR-I-02 (backend/app/services/model_service.py)
+001 |     async def create_evaluation(
+002 |         self, payload: EvaluationCreate, *, evaluated_by: UUID
+003 |     ) -> ModelEvaluation:
+004 |         candidate = await self.model_repo.get_by_id(payload.candidate_model_id)
+005 |         baseline = await self.model_repo.get_by_id(payload.baseline_model_id)
+006 |         if candidate is None or baseline is None:
+007 |             raise HTTPException(
+008 |                 status_code=status.HTTP_404_NOT_FOUND,
+009 |                 detail="Candidate or baseline translation model not found.",
+010 |             )
+011 |
+012 |         passed_gate = payload.candidate_mean_error_deg <= payload.baseline_mean_error_deg
+013 |         evaluation = ModelEvaluation(
+014 |             candidate_model_id=payload.candidate_model_id,
+015 |             baseline_model_id=payload.baseline_model_id,
+016 |             evaluated_by=evaluated_by,
+017 |             held_out_session_count=payload.held_out_session_count,
+018 |             candidate_mean_error_deg=payload.candidate_mean_error_deg,
+019 |             baseline_mean_error_deg=payload.baseline_mean_error_deg,
+020 |             passed_gate=passed_gate,
+021 |             notes=payload.notes,
+022 |         )
+023 |         created = await self.eval_repo.add(evaluation)
+024 |
+025 |         if candidate.status == "candidate":
+026 |             candidate.status = "approved" if passed_gate else "rejected"
+027 |             await self.db.flush()
+028 |
+029 |         await self._log_audit(
+030 |             actor_id=evaluated_by,
+031 |             action="model.evaluate",
+032 |             resource_id=str(candidate.id),
+033 |             details=(
+034 |                 f"cand={payload.candidate_mean_error_deg}, "
+035 |                 f"base={payload.baseline_mean_error_deg}, passed={passed_gate}"
+036 |             ),
+037 |         )
+038 |         return created
+Функції адміністрування сервера реалізовано у трьох сервісах: AdminService (динамічні налаштування system_settings, аудит, стиснені резервні копії .json.gz із SHA-256 та dry_run-відновленням, експорт CSV/JSON і діагностика TimescaleDB — фрагмент у додатку А, лістинг А.3), CertificateService (внутрішній Root CA RSA-2048, випуск X.509 v3 сертифікатів, перевірка ланцюжка та генерація CRL) і GdprService (згода ст. 7, експорт ст. 15/20, анонімізація ст. 17). Точку входу FastAPI, політику CORS (із відкритими заголовками X-Artifact-SHA256 та X-Firmware-SHA256), обробник IntegrityError і health-пробу TimescaleDB реалізовано в backend/app/main.py (лістинг 3.2).
+Лістинг 3.2 — Точка входу API, CORS-політика та health-проба TimescaleDB (backend/app/main.py)
+001 | app.add_middleware(
+002 |     CORSMiddleware,
+003 |     allow_origins=cors_origins,
+004 |     allow_credentials=True,
+005 |     allow_methods=["*"],
+006 |     allow_headers=["*"],
+007 |     expose_headers=["X-Artifact-SHA256", "X-Firmware-SHA256", "Content-Disposition"],
+008 | )
+009 |
+010 |
+011 | @app.exception_handler(IntegrityError)
+012 | async def handle_integrity_error(_request: Request, exc: IntegrityError) -> JSONResponse:
+013 |     orig = str(exc.orig) if exc.orig else str(exc)
+014 |     if "CheckViolationError" in orig or "violates check constraint" in orig:
+015 |         return JSONResponse(
+016 |             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+017 |             content={"detail": f"Database check constraint violated: {orig}"},
+018 |         )
+019 |     if "ForeignKeyViolationError" in orig or "violates foreign key constraint" in orig:
+020 |         return JSONResponse(
+021 |             status_code=status.HTTP_409_CONFLICT,
+022 |             content={"detail": f"Foreign key constraint violation: {orig}"},
+023 |         )
+024 |     return JSONResponse(
+025 |         status_code=status.HTTP_409_CONFLICT,
+026 |         content={"detail": f"Database integrity conflict: {orig}"},
+027 |     )
+028 |
+029 |
+030 | @app.get("/health", tags=["System"], summary="Health probe for API, PostgreSQL, and TimescaleDB")
+031 | async def health_check(db: Annotated[AsyncSession, Depends(get_db)]) -> dict[str, Any]:
+032 |     await db.execute(text("SELECT 1"))
+033 |     ts_result = await db.execute(
+034 |         text("SELECT extversion FROM pg_extension WHERE extname = 'timescaledb'")
+035 |     )
+036 |     timescaledb_version = ts_result.scalar_one_or_none()
+037 |     return {
+038 |         "status": "ok",
+039 |         "service": settings.app_name,
+040 |         "version": settings.app_version,
+041 |         "database": "connected",
+042 |         "timescaledb_version": timescaledb_version,
+043 |         "offline_control_boundary": "BR-C-01 enforced (no live servo control endpoints)",
+044 |     }
+045 |
+046 |
+047 | app.include_router(api_router)
+На рівні IoT Edge-клієнта критичною вимогою безпеки є заборона виконання будь-яких дистанційних команд переміщення сервоприводів (BR-C-01). У класі EdgeMqttClient (iot/edge_client/src/dexmimic_iot/protocols/mqtt_client.py) визначено білий список ALLOWED_COMMANDS (синхронізація моделі, калібрування, OTA, перезавантаження, скидання) та чорний список FORBIDDEN_CONTROL_COMMANDS; при отриманні забороненої команди або ключів angles/servo_id вона відхиляється з публікацією події br_c_01_violation (лістинг 3.3). Персистентна конфігурація (ConfigManager) і синхронізація по HTTP з автентифікацією JWT (HttpSyncClient) наведені у додатку А (лістинги А.4 та А.5).
+Лістинг 3.3 — Фільтрація команд MQTT та захист межі BR-C-01 (iot/.../mqtt_client.py)
+001 |     def handle_command_message(self, topic: str, payload_bytes: bytes) -> dict[str, Any]:
+002 |         try:
+003 |             data = json.loads(payload_bytes.decode("utf-8"))
+004 |         except Exception as exc:
+005 |             err = {"accepted": False, "error": f"Invalid JSON command payload: {exc}"}
+006 |             self.publish_alert({"type": "command_error", **err})
+007 |             return err
+008 |
+009 |         if not isinstance(data, dict):
+010 |             err = {"accepted": False, "error": "Command payload must be a JSON object."}
+011 |             self.publish_alert({"type": "command_error", **err})
+012 |             return err
+013 |
+014 |         cmd = str(data.get("command") or data.get("action") or "").strip().lower()
+015 |         has_servo_keys = any(
+016 |             k in data for k in ("angles", "angle_deg", "target_angles", "servo_id")
+017 |         )
+018 |         if cmd in FORBIDDEN_CONTROL_COMMANDS or has_servo_keys:
+019 |             rej = self.safety_layer.reject_remote_command(
+020 |                 source=f"mqtt:{topic}",
+021 |                 command=cmd or "servo_override",
+022 |                 payload=data,
+023 |             )
+024 |             self.publish_alert(
+025 |                 {
+026 |                     "type": "br_c_01_violation",
+027 |                     "rule": rej.rule,
+028 |                     "source": rej.source,
+029 |                     "command": rej.command,
+030 |                     "reason": rej.reason,
+031 |                 }
+032 |             )
+033 |             return {"accepted": False, "rule": rej.rule, "reason": rej.reason}
+034 |
+035 |         if cmd not in ALLOWED_COMMANDS:
+036 |             err = {"accepted": False, "error": f"Unsupported command '{cmd}'."}
+037 |             self.publish_alert({"type": "command_rejected", **err})
+038 |             return err
+039 |
+040 |         if self.on_command is not None:
+041 |             self.on_command(cmd, data)
+042 |         return {"accepted": True, "command": cmd}
+3.3 Матриця трасування вимог Vision & Scope v1.1
+Відповідність усіх ключових функціональних вимог (MF-1..MF-10), бізнес-правил (BR-*), критеріїв успіху (SC-4) і підсистем адміністрування (лабораторна робота № 3) реальним модулям, ендпоінтам REST API та сторінкам Web-демонстраційного клієнта зведено в таблиці 3.1.
+Таблиця 3.1 — Матриця трасування вимог Vision & Scope v1.1 на модулі та Web-інтерфейс
+Код вимоги | Зміст вимоги | Модуль / ендпоінт (Backend / IoT) | Сторінка Web-клієнта
+MF-1 | 6-DoF опитування 2× ADS1115 (50 Гц), EMA, виявлення обриву/КЗ | glove_node.py; WS /edge/ws/telemetry; /edge/telemetry/latest | IotConsolePage (живі картки 6-DoF)
+MF-2 | Калібрування Flat/Bent та OLS-тренд дрейфу R_flex (5%/15%) | POST /api/v1/calibrations; GET /.../drift-trend; /edge/calibration/* | CalibrationsPage (графік дрейфу)
+MF-3 | Детермінований числовий бейзлайн трансляції | baseline.py (NumericalBaselineTranslator); baseline-v1.0 | ModelsPage, IotConsolePage
+MF-4 | Локальний офлайн ML-інференс (≤ 20 мс) | model_runtime.py (Ridge Poly-2 / MLP, dexmimic.weights.v1) | IotConsolePage, ModelsPage
+MF-5 / BR-A-02 | Watchdog fallback на MF-3 при stall > 20 мс або збої моделі | EdgeModelRuntime + сценарій model_stall_80ms | IotConsolePage, SessionsPage
+MF-6 / BR-A-01 | Межі 0°..80°, 120°/с, стоп 500 мА, hold при link loss 150 мс | hand_controller.py (SafetyLayer); сценарії contact_overload / wireless_drop | IotConsolePage, SessionsPage
+MF-7 / BR-F-01 | Синхронне 6-DoF логування, SQLite WAL-буфер і завантаження | offline_buffer.py; POST /api/v1/sessions/{id}/telemetry/batch | IotConsolePage, SessionsPage
+MF-8 / BR-I-02 | Життєвий цикл ML-моделей, k-fold CV, гейт held-out і відкат | POST /api/v1/models/train, /evaluations/run, /rollback, /artifact | ModelsPage (реєстр і гейт)
+MF-9 / BR-COMP-01 | Аналітика E_replay, MAE/RMSE/P95, Pearson r, фазовий лаг | GET /api/v1/analytics/overview, /sessions/{id}/kinematics, /replay-error | DashboardPage, SessionsPage
+MF-10 | Офлайн read-only текстове резюме епізодів без впливу на серви | summarizer_service.py; POST /api/v1/sessions/{id}/summaries | SessionsPage (резюме uk-UA)
+BR-C-01 | Ізоляція реального часу; заборона команд серво з Web/MQTT/API | mqtt_client.py (FORBIDDEN_CONTROL_COMMANDS); API без control-роутів | Статус-бейдж у хедері всіх сторінок
+BR-I-01 | Автоматичне й ручне виключення бракованих сесій (failed_excluded) | PATCH /api/v1/sessions/{id}/status; автопропуск у train/eval | DashboardPage, SessionsPage
+SC-4 | Бюджет живлення LiPo 10–15 год (650 мА·год → 12,2 год) | glove_node.py (estimate_battery_runtime); /edge/status | IotConsolePage (режим живлення)
+ЛР3: Admin/PKI | RBAC, аудит, бекапи SHA-256, експорт CSV/JSON, X.509/CRL, GDPR, i18n, OTA | /api/v1/admin/*, /certificates/*, /gdpr/*, /i18n/*, /firmware/* | AdminPage (вкладки), LoginPage, хедер i18n
+
+4 ДЕМОНСТРАЦІЯ ФУНКЦІОНАЛЬНОСТІ ТА РЕЗУЛЬТАТИ ТЕСТУВАННЯ
+4.1 Верифікація розгорнутого стеку та автоматизовані набори тестів
+Після розгортання Docker Compose усі п’ять контейнерів перейшли у стан healthy без перезапусків і помилок ініціалізації (рисунок 4.1). Для перевірки кодової бази виконано три незалежні автоматизовані набори тестів і перевірку лінтером/форматером ruff: 39 тестів Backend API (рисунок 4.2), 20 тестів IoT Edge (детально розглянуто у ЛР № 4) та 6 модульно-компонентних тестів Web-клієнта з подальшою production-збіркою tsc -b && vite build (рисунок 4.3).
+Рисунок 4.1 — Стан п’яти контейнерів DexMimic у Docker Compose (docker compose ps)
+Рисунок 4.2 — Результат статичного аналізу ruff і прогону pytest серверної частини (39/39 passed)
+Рисунок 4.3 — Результат тестів Vitest (6/6 passed) та production-збірки Vite Web-клієнта
+Таблиця 4.1 — Зведені результати автоматизованого тестування та статичного аналізу
+Підсистема | Інструменти верифікації | Охоплення перевірок | Усього / Passed | Статус / час
+Backend API (v0.4.0) | ruff check, ruff format, pytest + asyncpg | RBAC/JWT, Argon2id, калібрування й закон Ома, гіпертаблиця TSDB, ML/BR-I-02, адмін/бекапи, i18n, GDPR, X.509, OTA SHA-256, CORS | 39 / 39 (91 файл OK) | PASS (18,84 с)
+IoT Edge (v0.4.0) | ruff check, ruff format, pytest (ЛР № 4) | GlovePacketV1 CRC-16, SafetyLayer (BR-C-01/BR-A-01), Ridge/MLP та BR-A-02 fallback, SQLite WAL, MQTT guard, NVS/OTA, SC-4 | 20 / 20 (22 файли OK) | PASS (4,46 с)
+Web-клієнт (v0.4.0) | Vitest (4 test files), tsc -b && vite build | Перемикання мови uk-UA/en-US, автентифікація з демо-ролями, вкладки AdminPage, бейдж BR-I-02 на ModelsPage, TS-збірка | 6 / 6 (2035 мод.) | PASS (5,46 с / 12,68 с)
+Разом | 3 контури перевірок | Повний стек: БД → API → Edge → MQTT → Web SPA | 65 / 65 | 0 помилок
+
+Наступним кроком виконано живий наскрізний сценарій E2E-верифікації по всіх п’яти контейнерах: перевірено health-проби API та проксі Nginx, заголовки CORS, стан TimescaleDB, запис і завантаження нової сесії (76 кадрів, 456 6-DoF семплів), аналіз дрейфу й резюме MF-10 (uk-UA), гейт BR-I-02, резервне копіювання з SHA-256 і dry-run відновленням, експорт CSV/JSON, українське сортування, цикл X.509 PKI/CRL та GDPR (рисунок 4.4). Тимчасові тестові артефакти сесії, бекапу й оцінювання після перевірки акуратно видалено.
+Рисунок 4.4 — Протокол живої E2E-верифікації п’ятисервісного стеку DexMimic
+4.2 Демонстрація інтерфейсу Web-клієнта
+Усі екрани Web-демонстраційного клієнта (http://localhost:3000) зафіксовано наживо в браузері під час роботи розгорнутого контейнеризованого стеку (рисунки 4.5–4.11). Зверху постійно відображається індикатор межі безпеки BR-C-01, стан Edge-шлюзу, перемикач мови (uk-UA / en-US), система одиниць, часовий пояс та роль користувача.
+Рисунок 4.5 — Сторінка автентифікації LoginPage із демо-ролями RBAC та описом меж безпеки
+Рисунок 4.6 — Головна панель DashboardPage зі зведенням сесій, активною моделлю v0.5-ridge-prod та станом Edge-шлюзу
+Примітка щодо узгодженості знімків: рисунок 4.6 зафіксовано у стані каталогу до додаткового E2E-прогону (9 сесій і 2 730 семплів на панелі), тоді як підсумковий JSON-звіт metrics_lab5.json містить знімок із 10 сесіями та 3 192 семплами (із фінальною сесією перевірки до її очищення).
+Рисунок 4.7 — Сторінка CalibrationsPage: параметри 6-DoF каналів та OLS-тренд дрейфу опору R_flex
+Рисунок 4.8 — Сторінка SessionsPage: траєкторія ціль/факт, похибка E_replay(t), струм сервоприводів і метрики по DoF
+Рисунок 4.9 — Сторінка ModelsPage: реєстр ML-моделей, статуси гейту BR-I-02, відкат і SHA-256 верифікація ваг
+Рисунок 4.10 — Сторінка IotConsolePage: жива 50 Гц WebSocket-телеметрія 6-DoF, ін’єкція відмов і запис сесій
+Рисунок 4.11 — Сторінка AdminPage: реєстр обладнання, каналів ADS1115 та вкладки аудиту, бекапів, X.509 PKI і GDPR
+4.3 Кількісний аналіз якості, точності та стабільності роботи
+На рисунку 4.12 представлено зведені результати автоматизованого тестування (65/65 тестів без збоїв) та поканальне порівняння середньої абсолютної похибки (MAE) на відкладеній вибірці (held-out: 2 сесії, 100 кадрів) для гейту випуску BR-I-02. Модель v0.5-ridge-prod знизила MAE з 5.247° до 0.279° (покращення на 4.968°, парний критерій Стьюдента t = 24.75; RMSE: 0.327° проти 5.854°; P95: 0.533° проти 7.864°).
+Рисунок 4.12 — Зведені результати тестів (65/65) та гейт випуску BR-I-02 (held-out MAE по 6 DoF)
+На рисунку 4.13 наведено поканальний розподіл похибки відтворення E_replay живої E2E-сесії (76 кадрів, 456 семплів; середня похибка 1.55°, пікова 7.81°, композитна оцінка якості Q = 91.49/100, що значно нижче допуску 10°) і фактичне наповнення 19 таблиць PostgreSQL 16.16 + TimescaleDB 2.32.1 (гіпертаблиця telemetry_samples на 2 чанки містить 3192 рядків на момент E2E-знімка).
+Рисунок 4.13 — Похибка відтворення живої E2E-сесії та розподіл записів у TimescaleDB
+Таблиця 4.2 — Показники стабільності, надійності, безпеки та точності системи
+Категорія / метрика | Зафіксоване значення | Цільовий поріг / вимога | Результат
+Доступність стек-контейнерів (db, mqtt, api, iot-edge, web) | 5 / 5 контейнерів healthy; Nginx / → 200, /health → ok, /api & /edge → 200 | 100% працездатності основних ендпоінтів | Відповідає
+Похибка E_replay живої сесії (76 кадрів, 456 семплів) | Mean = 1.5475°; Max = 7.81°; Q = 91.49 | Допуск ≤ 10.0° (BR-COMP-01 / MF-9) | Відповідає
+Гейт випуску ML BR-I-02 (v0.5-ridge-prod vs baseline-v1.0) | MAE 0.279° vs 5.247° (t = 24.75, 2 held-out) | cand ≤ base (MF-8 / BR-I-02) | Пройдено
+Затримка Edge-інференсу (з ЛР № 4, n = 120 кадрів) | Mean = 0.240 мс; P95 = 0.387 мс; Max = 1.004 мс | 100% у бюджеті ≤ 20 мс (BR-A-02) | Відповідає
+Бюджет автономності LiPo (650 мА·год, I_avg = 49,0 мА) | 12.20 год (корисна ємність 598 мА·год) | 10–15 год (SC-4) | Відповідає
+Резервне копіювання й експорт (AdminService) | 89826 Б (.json.gz), SHA-256 OK, dry_run=True; CSV 4404 Б, JSON 7827 Б | Цілісність і відновлюваність бази даних | Відповідає
+OTA-прошивки SHA-256 (glove_esp32c3 / hand_esp32s3) | v1.2.0: 766 Б і 801 Б; verified = True для обох | Верифікація цілісності (BR-C-01 read-only) | Відповідає
+PKI X.509, CRL, GDPR та i18n | PKI valid=True, revoked=revoked, CRL=674 Б; GDPR 201; uk collation OK | Безпека, приватність, українська локалізація | Відповідає
+
+Окремо перевірено коректність українського алфавітного сортування в модулі i18n: вхідний масив ['Їжак', 'Ґанок', 'Гарбуз', 'Індик', 'Єдність', 'Дерево'] відсортовано у строго коректному порядку ['Гарбуз', 'Ґанок', 'Дерево', 'Єдність', 'Індик', 'Їжак']. Згенероване офлайн-резюме MF-10 українською мовою (провайдер dexmimic_nlg_offline) зафіксувало тривалість, середню й пікову похибки та явно підтвердило незмінність числових цілей сервоприводів.
+ВИСНОВКИ
+У межах лабораторної роботи № 5 виконано повне інтеграційне розгортання, налаштування та комплексну демонстрацію програмної системи DexMimic у середовищі Docker Compose (5 контейнерів: TimescaleDB 2.32.1 / PostgreSQL 16.16, Eclipse Mosquitto 2, FastAPI v0.4.0, IoT Edge Runtime v0.4.0 та React 19 + Vite за зворотним проксі Nginx 1.27). За результатами роботи отримано такі підсумки:
+— забезпечено детерміновану оркестрацію сервісів у приватній мережі dexmimic-net з healthcheck-перевірками, чотирма іменованими томами (pgdata, mosquitto_data, api_storage, iot_data), єдиною точкою входу на порту 3000 та коректною політикою CORS і WebSocket Upgrade;
+— підтверджено повне трасування вимог Vision & Scope v1.1 (MF-1..MF-10, BR-F-01, BR-C-01, BR-A-01, BR-A-02, BR-COMP-01, BR-I-01, BR-I-02, SC-4) і модулів адміністрування (RBAC, аудит, бекапи, експорт/імпорт, X.509 PKI/CRL, GDPR, i18n uk-UA/en-US) на реальні API та сторінки Web-клієнта;
+— усі три автоматизовані тестові контури пройшли успішно (65/65 тестів, 0 помилок: 39 Backend pytest, 20 IoT Edge pytest, 6 Web Vitest), а також перевірено ruff і production-збірку Vite;
+— під час живого E2E-прогону зафіксовано середню похибку відтворення 1,55° (макс. 7,81° при допуску 10,0°, Q = 91,49/100), проходження гейту BR-I-02 моделлю v0.5-ridge-prod (held-out MAE 0,279° проти 5,247° у baseline-v1.0, t = 24,75), цілісність резервної копії (89 826 Б, SHA-256 OK, dry_run=True), OTA-прошивок v1.2.0 і сертифікатів X.509 з CRL;
+— роботу всіх семи екранів Web-демонстраційного клієнта (авторизація, огляд, калібрування та дрейф, аналіз сесій, реєстр моделей BR-I-02, жива IoT Edge-консоль і панель адміністрування) задокументовано автентичними знімками з розгорнутої системи.
+ПЕРЕЛІК ДЖЕРЕЛ ПОСИЛАННЯ
+1. Docker Compose Overview : офіційна документація Docker. URL: https://docs.docker.com/compose/ (дата звернення: 24.12.2026).
+2. NGINX Reverse Proxy Guide : офіційна документація NGINX. URL: https://docs.nginx.com/nginx/admin-guide/web-server/reverse-proxy/ (дата звернення: 24.12.2026).
+3. FastAPI Documentation : високопродуктивний веб-фреймворк на Python. URL: https://fastapi.tiangolo.com/ (дата звернення: 24.12.2026).
+4. TimescaleDB Documentation : розширення для часових рядів PostgreSQL. URL: https://docs.timescale.com/ (дата звернення: 24.12.2026).
+5. Eclipse Mosquitto Documentation : брокер повідомлень MQTT. URL: https://mosquitto.org/documentation/ (дата звернення: 24.12.2026).
+6. React 19 & Vite Build Tool Documentation. URL: https://react.dev/ ; https://vite.dev/ (дата звернення: 24.12.2026).
+7. Vitest Documentation : фреймворк модульного тестування. URL: https://vitest.dev/ (дата звернення: 24.12.2026).
+8. ДСТУ 3008:2015. Інформація та документація. Звіти у сфері науки і техніки. Структура та правила оформлювання. Київ : ДП «УкрНДНЦ», 2016. 26 с.
+9. ДСТУ 8302:2015. Інформація та документація. Бібліографічне посилання. Загальні положення та правила складання. Київ : ДП «УкрНДНЦ», 2016. 17 с.
+ДОДАТОК А
+Ключові конфігураційні файли розгортання та фрагменти програмного коду
+Лістинг А.1 — Конфігурація оркестрації п’яти сервісів (docker-compose.yml)
+001 | services:
+002 |   db:
+003 |     image: timescale/timescaledb:latest-pg16
+004 |     container_name: dexmimic-timescaledb
+005 |     restart: unless-stopped
+006 |     networks:
+007 |       - dexmimic-net
+008 |     environment:
+009 |       POSTGRES_USER: ${POSTGRES_USER:-dexmimic}
+010 |       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dexmimic_dev_pass}
+011 |       POSTGRES_DB: ${POSTGRES_DB:-dexmimic}
+012 |     ports:
+013 |       - "${POSTGRES_PORT:-5433}:5432"
+014 |     volumes:
+015 |       - pgdata:/var/lib/postgresql/data
+016 |       - ./docker/init-dbs.sql:/docker-entrypoint-initdb.d/01-init-dbs.sql:ro
+017 |     healthcheck:
+018 |       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-dexmimic} -d ${POSTGRES_DB:-dexmimic}"]
+019 |       interval: 5s
+020 |       timeout: 5s
+021 |       retries: 15
+022 |
+023 |   mqtt:
+024 |     image: eclipse-mosquitto:2
+025 |     container_name: dexmimic-mosquitto
+026 |     restart: unless-stopped
+027 |     networks:
+028 |       - dexmimic-net
+029 |     ports:
+030 |       - "${MQTT_PORT:-1883}:1883"
+031 |       - "${MQTT_WS_PORT:-9001}:9001"
+032 |     volumes:
+033 |       - ./docker/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+034 |       - mosquitto_data:/mosquitto/data
+035 |     healthcheck:
+036 |       test: ["CMD-SHELL", "mosquitto_sub -h 127.0.0.1 -p 1883 -t '$$SYS/#' -C 1 -i healthcheck -W 3 >/dev/null 2>&1 || exit 1"]
+037 |       interval: 10s
+038 |       timeout: 5s
+039 |       retries: 10
+040 |       start_period: 5s
+041 |
+042 |   api:
+043 |     build:
+044 |       context: ./backend
+045 |       dockerfile: Dockerfile
+046 |     container_name: dexmimic-api
+047 |     restart: unless-stopped
+048 |     networks:
+049 |       - dexmimic-net
+050 |     depends_on:
+051 |       db:
+052 |         condition: service_healthy
+053 |     environment:
+054 |       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-dexmimic}:${POSTGRES_PASSWORD:-dexmimic_dev_pass}@db:5432/${POSTGRES_DB:-dexmimic}
+055 |       TEST_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-dexmimic}:${POSTGRES_PASSWORD:-dexmimic_dev_pass}@db:5432/dexmimic_test
+056 |       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dexmimic-dev-secret-change-in-production-32bytes}
+057 |       JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+058 |       JWT_ACCESS_TOKEN_EXPIRE_MINUTES: ${JWT_ACCESS_TOKEN_EXPIRE_MINUTES:-120}
+059 |       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173}
+060 |       REPLAY_ERROR_TOLERANCE_DEG: ${REPLAY_ERROR_TOLERANCE_DEG:-10.0}
+061 |       MODEL_ARTIFACTS_DIR: ${MODEL_ARTIFACTS_DIR:-storage/models}
+062 |       OTA_FIRMWARE_DIR: ${OTA_FIRMWARE_DIR:-storage/firmware}
+063 |       BACKUPS_DIR: ${BACKUPS_DIR:-storage/backups}
+064 |       CERTIFICATES_DIR: ${CERTIFICATES_DIR:-storage/certs}
+065 |       DEFAULT_LOCALE: ${DEFAULT_LOCALE:-uk-UA}
+066 |       DEFAULT_TIMEZONE: ${DEFAULT_TIMEZONE:-Europe/Kyiv}
+067 |       DEFAULT_UNIT_SYSTEM: ${DEFAULT_UNIT_SYSTEM:-metric}
+068 |       GDPR_POLICY_VERSION: ${GDPR_POLICY_VERSION:-1.0}
+069 |       LLM_API_BASE_URL: ${LLM_API_BASE_URL:-}
+070 |       LLM_API_KEY: ${LLM_API_KEY:-}
+071 |       LLM_MODEL_NAME: ${LLM_MODEL_NAME:-gpt-4o-mini}
+072 |     volumes:
+073 |       - api_storage:/app/storage
+074 |     ports:
+075 |       - "${API_PORT:-8000}:8000"
+076 |     healthcheck:
+077 |       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')\""]
+078 |       interval: 10s
+079 |       timeout: 5s
+080 |       retries: 10
+081 |       start_period: 15s
+082 |
+083 |   iot-edge:
+084 |     build:
+085 |       context: ./iot/edge_client
+086 |       dockerfile: Dockerfile
+087 |     container_name: dexmimic-iot-edge
+088 |     restart: unless-stopped
+089 |     networks:
+090 |       - dexmimic-net
+091 |     depends_on:
+092 |       api:
+093 |         condition: service_healthy
+094 |       mqtt:
+095 |         condition: service_healthy
+096 |     environment:
+097 |       EDGE_DATA_DIR: /data
+098 |       EDGE_DEVICE_CODE: ${EDGE_DEVICE_CODE:-GLOVE-XIAO-01}
+099 |       EDGE_HAND_DEVICE_CODE: ${EDGE_HAND_DEVICE_CODE:-HAND-S3-01}
+100 |       EDGE_API_BASE_URL: http://api:8000
+101 |       EDGE_API_EMAIL: ${EDGE_API_EMAIL:-operator@dexmimic.io}
+102 |       EDGE_API_PASSWORD: ${EDGE_API_PASSWORD:-Operator123!}
+103 |       EDGE_MQTT_HOST: mqtt
+104 |       EDGE_MQTT_PORT: "1883"
+105 |       EDGE_MQTT_PUBLISH_INTERVAL_MS: ${EDGE_MQTT_PUBLISH_INTERVAL_MS:-100}
+106 |       EDGE_SAMPLING_RATE_HZ: ${EDGE_SAMPLING_RATE_HZ:-50}
+107 |       EDGE_POWER_MODE: ${EDGE_POWER_MODE:-option_a_usbc}
+108 |       EDGE_LIPO_CAPACITY_MAH: ${EDGE_LIPO_CAPACITY_MAH:-650}
+109 |     volumes:
+110 |       - iot_data:/data
+111 |     ports:
+112 |       - "${EDGE_PORT:-8090}:8090"
+113 |     healthcheck:
+114 |       test: ["CMD-SHELL", "uv run --no-sync python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health')\""]
+115 |       interval: 10s
+116 |       timeout: 5s
+117 |       retries: 10
+118 |       start_period: 10s
+119 |
+120 |   web:
+121 |     build:
+122 |       context: ./web
+123 |       dockerfile: Dockerfile
+124 |     container_name: dexmimic-web
+125 |     restart: unless-stopped
+126 |     networks:
+127 |       - dexmimic-net
+128 |     depends_on:
+129 |       api:
+130 |         condition: service_healthy
+131 |       iot-edge:
+132 |         condition: service_healthy
+133 |     ports:
+134 |       - "${WEB_PORT:-3000}:80"
+135 |     healthcheck:
+136 |       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ >/dev/null || exit 1"]
+137 |       interval: 10s
+138 |       timeout: 3s
+139 |       retries: 10
+140 |       start_period: 5s
+141 |
+142 | networks:
+143 |   dexmimic-net:
+144 |     driver: bridge
+145 |
+146 | volumes:
+147 |   pgdata:
+148 |   mosquitto_data:
+149 |   api_storage:
+150 |   iot_data:
+Лістинг А.2 — Конфігурація зворотного проксі Nginx та WebSocket Upgrade (web/nginx.conf)
+001 | server {
+002 |     listen 80;
+003 |     server_name _;
+004 |
+005 |     root /usr/share/nginx/html;
+006 |     index index.html;
+007 |
+008 |     client_max_body_size 25m;
+009 |
+010 |     # Backend REST API
+011 |     location /api/ {
+012 |         proxy_pass http://api:8000/api/;
+013 |         proxy_http_version 1.1;
+014 |         proxy_set_header Host $host;
+015 |         proxy_set_header X-Real-IP $remote_addr;
+016 |         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+017 |         proxy_set_header X-Forwarded-Proto $scheme;
+018 |         proxy_read_timeout 120s;
+019 |     }
+020 |
+021 |     # Backend health probe
+022 |     location = /health {
+023 |         proxy_pass http://api:8000/health;
+024 |         proxy_http_version 1.1;
+025 |         proxy_set_header Host $host;
+026 |         proxy_set_header X-Real-IP $remote_addr;
+027 |     }
+028 |
+029 |     # IoT Edge Gateway WebSocket telemetry stream
+030 |     location /edge/ws/ {
+031 |         proxy_pass http://iot-edge:8090/edge/ws/;
+032 |         proxy_http_version 1.1;
+033 |         proxy_set_header Upgrade $http_upgrade;
+034 |         proxy_set_header Connection "upgrade";
+035 |         proxy_set_header Host $host;
+036 |         proxy_set_header X-Real-IP $remote_addr;
+037 |         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+038 |         proxy_read_timeout 3600s;
+039 |         proxy_send_timeout 3600s;
+040 |     }
+041 |
+042 |     # IoT Edge Gateway HTTP endpoints
+043 |     location /edge/ {
+044 |         proxy_pass http://iot-edge:8090/edge/;
+045 |         proxy_http_version 1.1;
+046 |         proxy_set_header Upgrade $http_upgrade;
+047 |         proxy_set_header Connection "upgrade";
+048 |         proxy_set_header Host $host;
+049 |         proxy_set_header X-Real-IP $remote_addr;
+050 |         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+051 |         proxy_read_timeout 60s;
+052 |     }
+053 |
+054 |     # Static assets caching
+055 |     location /assets/ {
+056 |         try_files $uri =404;
+057 |         expires 7d;
+058 |         add_header Cache-Control "public, immutable";
+059 |     }
+060 |
+061 |     # SPA fallback
+062 |     location / {
+063 |         try_files $uri $uri/ /index.html;
+064 |     }
+065 | }
+Лістинг А.3 — Створення стисненої резервної копії з SHA-256 (backend/app/services/admin_service.py)
+001 |     async def create_backup(self, *, actor_id: UUID) -> BackupRecord:
+002 |         self.backups_dir.mkdir(parents=True, exist_ok=True)
+003 |         now = datetime.now(UTC)
+004 |         filename = f"dexmimic_backup_{now.strftime('%Y%m%dT%H%M%SZ')}_{now.microsecond:06d}.json.gz"
+005 |         file_path = self.backups_dir / filename
+006 |
+007 |         snapshot_tables: dict[str, list[dict[str, Any]]] = {}
+008 |         total_rows = 0
+009 |         for table_name, model_cls in BACKUP_EXPORT_MODELS:
+010 |             rows = (await self.db.execute(select(model_cls))).scalars().all()
+011 |             serialized = [_serialize_model_row(r) for r in rows]
+012 |             snapshot_tables[table_name] = serialized
+013 |             total_rows += len(serialized)
+014 |
+015 |         # Include telemetry count & latest 5000 samples for bounded portable snapshot
+016 |         telem_rows = (
+017 |             (
+018 |                 await self.db.execute(
+019 |                     select(TelemetrySample).order_by(TelemetrySample.recorded_at.desc()).limit(5000)
+020 |                 )
+021 |             )
+022 |             .scalars()
+023 |             .all()
+024 |         )
+025 |         snapshot_tables["telemetry_samples"] = [_serialize_model_row(r) for r in telem_rows]
+026 |         total_rows += len(telem_rows)
+027 |
+028 |         rev = (
+029 |             await self.db.execute(text("SELECT version_num FROM alembic_version LIMIT 1"))
+030 |         ).scalar_one_or_none() or "0002_lab3_admin_i18n_gdpr"
+031 |
+032 |         bundle = {
+033 |             "manifest": {
+034 |                 "service": settings.app_name,
+035 |                 "version": settings.app_version,
+036 |                 "schema_revision": rev,
+037 |                 "created_at": now.isoformat(),
+038 |                 "table_count": len(snapshot_tables),
+039 |                 "total_rows": total_rows,
+040 |             },
+041 |             "tables": snapshot_tables,
+042 |         }
+043 |         raw_json = json.dumps(bundle, default=_json_default, ensure_ascii=False).encode("utf-8")
+044 |         gz_bytes = gzip.compress(raw_json, mtime=0)
+045 |         file_path.write_bytes(gz_bytes)
+046 |         sha256_hex = hashlib.sha256(gz_bytes).hexdigest()
+047 |
+048 |         record = BackupRecord(
+049 |             filename=filename,
+050 |             file_path=str(file_path),
+051 |             size_bytes=len(gz_bytes),
+052 |             sha256_checksum=sha256_hex,
+053 |             table_count=len(snapshot_tables),
+054 |             total_rows=total_rows,
+055 |             schema_revision=str(rev),
+056 |             status="created",
+057 |             created_by=actor_id,
+058 |         )
+059 |         created = await self.backup_repo.add(record)
+060 |         await self.record_audit(
+061 |             actor_id=actor_id,
+062 |             action="admin.backup_create",
+063 |             resource_type="backup_record",
+064 |             resource_id=str(created.id),
+065 |             details=f"file={filename}, rows={total_rows}, sha256={sha256_hex[:16]}...",
+066 |         )
+067 |         return created
+Лістинг А.4 — Персистентна конфігурація IoT Edge-клієнта (iot/.../config_manager.py)
+001 |
+002 | class EdgeConfig(BaseModel):
+003 |     """Validated edge runtime configuration persisted to `config.json`."""
+004 |
+005 |     model_config = ConfigDict(extra="forbid", validate_assignment=True)
+006 |
+007 |     device_code: str = Field(default="GLOVE-XIAO-01", min_length=2, max_length=64)
+008 |     hand_device_code: str = Field(default="HAND-S3-01", min_length=2, max_length=64)
+009 |     wifi_ssid: str = Field(default="DexMimic-Lab-WiFi", min_length=1, max_length=64)
+010 |     api_base_url: str = Field(default="http://api:8000", min_length=1, max_length=256)
+011 |     api_email: str = Field(default="operator@dexmimic.io", min_length=3, max_length=160)
+012 |     api_password: str = Field(default="Operator123!", min_length=1, max_length=160)
+013 |     mqtt_host: str = Field(default="mqtt", min_length=1, max_length=128)
+014 |     mqtt_port: int = Field(default=1883, ge=1, le=65535)
+015 |     mqtt_publish_interval_ms: int = Field(default=100, ge=20, le=10000)
+016 |     sampling_rate_hz: int = Field(default=50, ge=1, le=860)
+017 |     ema_alpha: float = Field(default=0.22, gt=0.0, le=1.0)
+018 |     power_mode: PowerMode = "option_a_usbc"
+019 |     lipo_capacity_mah: int = Field(default=650, ge=100, le=5000)
+020 |     tx_interval_ms: int = Field(default=20, ge=5, le=1000)
+021 |     latency_budget_ms: float = Field(default=20.0, gt=0.0, le=500.0)
+022 |     firmware_version: str = Field(default="1.1.0", min_length=1, max_length=32)
+023 |     hand_firmware_version: str = Field(default="1.1.0", min_length=1, max_length=32)
+024 |     boot_count: int = Field(default=1, ge=1)
+025 |     updated_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
+026 |
+027 |     def to_public_dict(self) -> dict[str, Any]:
+028 |         """Return config dictionary with password masked for safe telemetry/API exposure."""
+029 |         data = self.model_dump()
+030 |         data["api_password_set"] = bool(data.pop("api_password", ""))
+031 |         return data
+032 |
+033 |
+034 | class ConfigManager:
+035 |     """Thread-safe NVS-equivalent persistent configuration manager."""
+036 |
+037 |     def __init__(self, data_dir: str | Path | None = None) -> None:
+038 |         resolved = data_dir if data_dir is not None else os.environ.get("EDGE_DATA_DIR", "./data")
+039 |         self.data_dir = Path(resolved)
+040 |         self.data_dir.mkdir(parents=True, exist_ok=True)
+041 |         self.config_path = self.data_dir / "config.json"
+042 |         self._lock = threading.RLock()
+043 |         self._config = self._load_or_init()
+044 |
+045 |     @property
+046 |     def config(self) -> EdgeConfig:
+047 |         with self._lock:
+048 |             return self._config.model_copy(deep=True)
+049 |
+050 |     def _load_or_init(self) -> EdgeConfig:
+051 |         if self.config_path.is_file():
+052 |             raw = json.loads(self.config_path.read_text(encoding="utf-8"))
+053 |             return EdgeConfig.model_validate(raw)
+054 |         defaults = EdgeConfig()
+055 |         self._apply_env_overrides(defaults)
+056 |         self._persist(defaults)
+057 |         return defaults
+058 |
+059 |     @staticmethod
+060 |     def _apply_env_overrides(cfg: EdgeConfig) -> None:
+061 |         env_map: dict[str, tuple[str, type[Any]]] = {
+062 |             "EDGE_DEVICE_CODE": ("device_code", str),
+063 |             "EDGE_HAND_DEVICE_CODE": ("hand_device_code", str),
+064 |             "EDGE_API_BASE_URL": ("api_base_url", str),
+065 |             "EDGE_API_EMAIL": ("api_email", str),
+066 |             "EDGE_API_PASSWORD": ("api_password", str),
+067 |             "EDGE_MQTT_HOST": ("mqtt_host", str),
+068 |             "EDGE_MQTT_PORT": ("mqtt_port", int),
+069 |             "EDGE_MQTT_PUBLISH_INTERVAL_MS": ("mqtt_publish_interval_ms", int),
+070 |             "EDGE_SAMPLING_RATE_HZ": ("sampling_rate_hz", int),
+071 |             "EDGE_POWER_MODE": ("power_mode", str),
+072 |             "EDGE_LIPO_CAPACITY_MAH": ("lipo_capacity_mah", int),
+073 |         }
+074 |         for env_key, (attr, caster) in env_map.items():
+075 |             val = os.environ.get(env_key)
+076 |             if val is not None and val.strip() != "":
+077 |                 setattr(cfg, attr, caster(val.strip()))
+Лістинг А.5 — HTTP-синхронізація Edge-клієнта з FastAPI (iot/.../protocols/http_sync.py)
+001 |     async def close(self) -> None:
+002 |         await self._client.aclose()
+003 |
+004 |     async def login(self, *, force: bool = False) -> str:
+005 |         if self._token and not force:
+006 |             return self._token
+007 |         resp = await self._client.post(
+008 |             "/api/v1/auth/login",
+009 |             json={"email": self.email, "password": self.password},
+010 |         )
+011 |         resp.raise_for_status()
+012 |         data = resp.json()
+013 |         self._token = str(data["access_token"])
+014 |         return self._token
+015 |
+016 |     async def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
+017 |         token = await self.login()
+018 |         headers = dict(kwargs.pop("headers", {}))
+019 |         headers["Authorization"] = f"Bearer {token}"
+020 |         resp = await self._client.request(method, path, headers=headers, **kwargs)
+021 |         if resp.status_code == 401:
+022 |             token = await self.login(force=True)
+023 |             headers["Authorization"] = f"Bearer {token}"
+024 |             resp = await self._client.request(method, path, headers=headers, **kwargs)
+025 |         resp.raise_for_status()
+026 |         return resp
+027 |
+028 |     async def check_health(self) -> bool:
+029 |         try:
+030 |             resp = await self._client.get("/health", timeout=3.0)
+031 |             return resp.status_code == 200
+032 |         except Exception:
+033 |             return False
+034 |
+035 |     async def fetch_hardware_ids(self) -> dict[str, str]:
+036 |         gloves = (await self._request("GET", "/api/v1/gloves")).json()
+037 |         hands = (await self._request("GET", "/api/v1/hands")).json()
+038 |         glove = next(
+039 |             (g for g in gloves if g.get("device_code") == self.device_code),
+040 |             gloves[0] if gloves else None,
+041 |         )
+042 |         hand = next(
+043 |             (h for h in hands if h.get("device_code") == self.hand_device_code),
+044 |             hands[0] if hands else None,
+045 |         )
+046 |         if glove is None or hand is None:
+047 |             raise RuntimeError("Backend hardware registry missing glove or hand device.")
+048 |         self._glove_id = str(glove["id"])
+049 |         self._hand_id = str(hand["id"])
+050 |         return {"glove_id": self._glove_id, "hand_id": self._hand_id}
+051 |
+052 |     async def fetch_latest_calibration(self) -> dict[str, Any]:
+053 |         if self._glove_id is None:
+054 |             await self.fetch_hardware_ids()
+055 |         profiles = (
+056 |             await self._request("GET", "/api/v1/calibrations", params={"glove_id": self._glove_id})
+057 |         ).json()
+058 |         if not profiles:
+059 |             raise RuntimeError("No calibration profiles found for glove.")
+060 |         # Pick highest calibration_version
+061 |         latest = max(profiles, key=lambda p: int(p.get("calibration_version", 0)))
+062 |         self._calibration_id = str(latest["id"])
+063 |         return latest

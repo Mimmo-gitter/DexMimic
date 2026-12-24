@@ -1,0 +1,201 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" type="device">
+  <diagram id="dexmimic-system-interaction" name="End-to-End Interaction — MF-1..MF-10">
+    <mxGraphModel dx="1680" dy="1040" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1680" pageHeight="1040" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title" value="Наскрізна діаграма взаємодії компонентів DexMimic (трасування функцій MF-1 .. MF-10)" style="text;html=1;align=center;verticalAlign=middle;fontStyle=1;fontSize=15.5;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="140" y="14" width="1400" height="32" as="geometry" />
+        </mxCell>
+
+        <!-- Offline boundary frame covering first 3 columns -->
+        <mxCell id="brc_frame" value="BR-C-01: Автономний контур керування (офлайн, затримка &lt; 20 мс)" style="rounded=1;whiteSpace=wrap;html=1;verticalAlign=top;align=center;fontStyle=1;fontSize=11;fillColor=#fffbeb;fillOpacity=45;strokeColor=#b45309;strokeWidth=1.8;dashed=1;dashPattern=7 4;spacingTop=6;fontColor=#78350f;" vertex="1" parent="1">
+          <mxGeometry x="22" y="54" width="800" height="758" as="geometry" />
+        </mxCell>
+
+        <!-- 6 Lifelines / Component Columns -->
+        <mxCell id="c1_hdr" value="Сенсорна рукавичка&#10;Seeed XIAO ESP32-C3&#10;(2× ADS1115, 6-DoF)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dbeafe;strokeColor=#1e40af;strokeWidth=1.8;fontStyle=1;fontSize=10.8;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="38" y="88" width="210" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="c2_hdr" value="Edge Runtime&#10;dexmimic-iot-edge&#10;(:8090, NumPy, SQLite)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcfce7;strokeColor=#166534;strokeWidth=1.8;fontStyle=1;fontSize=10.8;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="310" y="88" width="215" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="c3_hdr" value="Роботизована рука&#10;Waveshare ESP32-S3&#10;(6× STS3215, SafetyLayer)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fef3c7;strokeColor=#92400e;strokeWidth=1.8;fontStyle=1;fontSize=10.8;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="588" y="88" width="215" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="c4_hdr" value="Mosquitto Broker&#10;MQTT :1883 / WS :9001&#10;(QoS 0/1, LWT)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fce7f3;strokeColor=#9d174d;strokeWidth=1.8;fontStyle=1;fontSize=10.8;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="866" y="88" width="210" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="c5_hdr" value="FastAPI + TimescaleDB&#10;REST v0.4.0 (:8000)&#10;PostgreSQL 16 (:5433)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f1f5f9;strokeColor=#334155;strokeWidth=1.8;fontStyle=1;fontSize=10.8;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="1138" y="88" width="225" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="c6_hdr" value="Web Demo Client&#10;React 19 + Nginx&#10;(:3000, uk-UA / en-US)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dbeafe;strokeColor=#1e40af;strokeWidth=1.8;fontStyle=1;fontSize=10.8;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="1425" y="88" width="220" height="68" as="geometry" />
+        </mxCell>
+
+        <!-- Vertical dashed lifelines -->
+        <mxCell id="ll1" style="endArrow=none;dashed=1;dashPattern=5 5;strokeColor=#1e40af;strokeWidth=1.4;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="143" y="156" as="sourcePoint" />
+            <mxPoint x="143" y="790" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ll2" style="endArrow=none;dashed=1;dashPattern=5 5;strokeColor=#166534;strokeWidth=1.4;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="417" y="156" as="sourcePoint" />
+            <mxPoint x="417" y="790" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ll3" style="endArrow=none;dashed=1;dashPattern=5 5;strokeColor=#92400e;strokeWidth=1.4;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="695" y="156" as="sourcePoint" />
+            <mxPoint x="695" y="790" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ll4" style="endArrow=none;dashed=1;dashPattern=5 5;strokeColor=#9d174d;strokeWidth=1.4;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="971" y="156" as="sourcePoint" />
+            <mxPoint x="971" y="790" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ll5" style="endArrow=none;dashed=1;dashPattern=5 5;strokeColor=#334155;strokeWidth=1.4;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1250" y="156" as="sourcePoint" />
+            <mxPoint x="1250" y="790" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ll6" style="endArrow=none;dashed=1;dashPattern=5 5;strokeColor=#1e40af;strokeWidth=1.4;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1535" y="156" as="sourcePoint" />
+            <mxPoint x="1535" y="790" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Sequence/Interaction Flows for MF-1..MF-10 (labels lifted cleanly above arrows) -->
+        <mxCell id="f_mf1" value="[MF-1] 6-DoF ADS1115 + EMA (GlovePacketV1, 50 Гц, CRC-16)" style="endArrow=block;html=1;strokeColor=#1e40af;strokeWidth=1.9;fontSize=9.8;fontStyle=1;labelBackgroundColor=#ffffff;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="143" y="210" as="sourcePoint" />
+            <mxPoint x="417" y="210" as="targetPoint" />
+            <mxPoint x="0" y="-14" as="offset" />
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="f_mf2a" value="[MF-2] Захоплення Flat/Bent (POST /edge/calibration/capture)" style="endArrow=block;html=1;strokeColor=#0369a1;strokeWidth=1.7;fontSize=9.8;fontStyle=1;labelBackgroundColor=#ffffff;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="143" y="256" as="sourcePoint" />
+            <mxPoint x="1250" y="256" as="targetPoint" />
+            <mxPoint x="0" y="-14" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f_mf2b" value="[MF-2] OLS дрейф R_flex (5%/15%)" style="endArrow=open;dashed=1;html=1;strokeColor=#0369a1;strokeWidth=1.6;fontSize=9.6;labelBackgroundColor=#ffffff;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1250" y="298" as="sourcePoint" />
+            <mxPoint x="1535" y="298" as="targetPoint" />
+            <mxPoint x="0" y="-14" as="offset" />
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="f_mf3" value="[MF-3] Детермінований бейзлайн NumericalBaselineTranslator (θ_base)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e0f2fe;strokeColor=#0284c7;strokeWidth=1.4;fontSize=10;fontStyle=1;fontColor=#0c4a6e;" vertex="1" parent="1">
+          <mxGeometry x="305" y="325" width="225" height="44" as="geometry" />
+        </mxCell>
+
+        <mxCell id="f_mf4" value="[MF-4] Локальний ML-інференс dexmimic.weights.v1 [u(t), Δu(t)]" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcfce7;strokeColor=#166534;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#14532d;" vertex="1" parent="1">
+          <mxGeometry x="305" y="384" width="225" height="44" as="geometry" />
+        </mxCell>
+
+        <mxCell id="f_mf5" value="[MF-5] Watchdog BR-A-02 (&gt;20 мс) → перемикання на MF-3 + fallback_interval" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fef3c7;strokeColor=#b45309;strokeWidth=1.5;fontSize=9.8;fontStyle=1;fontColor=#78350f;" vertex="1" parent="1">
+          <mxGeometry x="305" y="443" width="225" height="46" as="geometry" />
+        </mxCell>
+
+        <mxCell id="f_mf6" value="[MF-6] θ_target → SafetyLayer [0°..80°, 120°/с, 500/800 мА, 150 мс HOLD]" style="endArrow=block;html=1;strokeColor=#92400e;strokeWidth=2.0;fontSize=9.7;fontStyle=1;labelBackgroundColor=#ffffff;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="417" y="524" as="sourcePoint" />
+            <mxPoint x="695" y="524" as="targetPoint" />
+            <mxPoint x="0" y="-14" as="offset" />
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="f_mf7_mqtt" value="[MF-7] MQTT PUB live (10 Гц), status/LWT та alerts" style="endArrow=block;html=1;strokeColor=#9d174d;strokeWidth=1.8;fontSize=9.8;fontStyle=1;labelBackgroundColor=#ffffff;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="417" y="572" as="sourcePoint" />
+            <mxPoint x="971" y="572" as="targetPoint" />
+            <mxPoint x="0" y="-14" as="offset" />
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="f_mf7_http" value="[MF-7] SQLite spool → POST /sessions/{id}/telemetry (6-DoF, E_replay)" style="endArrow=block;html=1;strokeColor=#334155;strokeWidth=1.8;fontSize=9.8;fontStyle=1;labelBackgroundColor=#ffffff;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="417" y="620" as="sourcePoint" />
+            <mxPoint x="1250" y="620" as="targetPoint" />
+            <mxPoint x="0" y="-14" as="offset" />
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="f_mf8_down" value="[MF-8] Навчання + гейт BR-I-02 → GET /models/active + artifact (SHA-256)" style="endArrow=block;dashed=1;html=1;strokeColor=#166534;strokeWidth=1.7;fontSize=9.8;fontStyle=1;labelBackgroundColor=#ffffff;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1250" y="668" as="sourcePoint" />
+            <mxPoint x="417" y="668" as="targetPoint" />
+            <mxPoint x="0" y="-14" as="offset" />
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="f_mf9" value="[MF-9] Каталог, MAE/RMSE/P95, WS" style="endArrow=block;startArrow=open;html=1;strokeColor=#1e40af;strokeWidth=1.8;fontSize=9.6;fontStyle=1;labelBackgroundColor=#ffffff;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1250" y="718" as="sourcePoint" />
+            <mxPoint x="1535" y="718" as="targetPoint" />
+            <mxPoint x="0" y="-14" as="offset" />
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="f_mf10" value="[MF-10] Read-only резюме (LLM)" style="endArrow=open;dashed=1;html=1;strokeColor=#6d28d9;strokeWidth=1.7;fontSize=9.6;fontStyle=1;labelBackgroundColor=#ffffff;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1250" y="766" as="sourcePoint" />
+            <mxPoint x="1535" y="766" as="targetPoint" />
+            <mxPoint x="0" y="-14" as="offset" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Bottom Legend Grid MF-1..MF-10 -->
+        <mxCell id="leg_box" value="Трасування функціональних вимог Vision &amp; Scope v1.1 (MF-1 .. MF-10)" style="rounded=1;whiteSpace=wrap;html=1;verticalAlign=top;align=center;fontStyle=1;fontSize=11.5;fillColor=#f8fafc;strokeColor=#475569;strokeWidth=1.4;spacingTop=6;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="22" y="832" width="1635" height="182" as="geometry" />
+        </mxCell>
+
+        <!-- Row 1: MF-1..MF-5 -->
+        <mxCell id="lg1" value="MF-1 • 6-DoF захоплення&#10;Опитування 2× ADS1115 (50 Гц),&#10;EMA та виявлення обриву/КЗ" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dbeafe;strokeColor=#1e40af;strokeWidth=1.2;fontSize=9.6;align=left;spacingLeft=8;" vertex="1" parent="1">
+          <mxGeometry x="40" y="868" width="305" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="lg2" value="MF-2 • Калібрування рукавички&#10;Профілі Flat/Bent, V_AIN/R_flex&#10;та OLS-тренд дрейфу (5% / 15%)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e0f2fe;strokeColor=#0369a1;strokeWidth=1.2;fontSize=9.6;align=left;spacingLeft=8;" vertex="1" parent="1">
+          <mxGeometry x="364" y="868" width="305" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="lg3" value="MF-3 • Числовий бейзлайн&#10;Детерміноване відображення&#10;нормованих значень у кути серво" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e0f2fe;strokeColor=#0284c7;strokeWidth=1.2;fontSize=9.6;align=left;spacingLeft=8;" vertex="1" parent="1">
+          <mxGeometry x="688" y="868" width="305" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="lg4" value="MF-4 • Локальний ML-інференс&#10;Офлайн NumPy: Ridge Poly-2 (91×6)&#10;або MLP (12→32→6) за ≤ 20 мс" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcfce7;strokeColor=#166534;strokeWidth=1.2;fontSize=9.6;align=left;spacingLeft=8;" vertex="1" parent="1">
+          <mxGeometry x="1012" y="868" width="305" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="lg5" value="MF-5 • Watchdog fallback (BR-A-02)&#10;Миттєвий перехід на MF-3 при&#10;stall &gt; 20 мс або збої моделі" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fef3c7;strokeColor=#b45309;strokeWidth=1.2;fontSize=9.6;align=left;spacingLeft=8;" vertex="1" parent="1">
+          <mxGeometry x="1336" y="868" width="305" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- Row 2: MF-6..MF-10 -->
+        <mxCell id="lg6" value="MF-6 • Безпечне відтворення&#10;Кут [0°..80°], 120°/с, контакт 500 мА,&#10;ліміт 800 мА, link-loss 150 мс" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fee2e2;strokeColor=#991b1b;strokeWidth=1.2;fontSize=9.6;align=left;spacingLeft=8;" vertex="1" parent="1">
+          <mxGeometry x="40" y="940" width="305" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="lg7" value="MF-7 • Логування та синхронізація&#10;Синхронні 6-DoF кадри (BR-F-01),&#10;SQLite-буфер, HTTP REST і MQTT" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fce7f3;strokeColor=#9d174d;strokeWidth=1.2;fontSize=9.6;align=left;spacingLeft=8;" vertex="1" parent="1">
+          <mxGeometry x="364" y="940" width="305" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="lg8" value="MF-8 • Життєвий цикл моделей&#10;k-fold CV(λ), гейт BR-I-02, реліз,&#10;rollback та перевірка SHA-256" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcfce7;strokeColor=#166534;strokeWidth=1.2;fontSize=9.6;align=left;spacingLeft=8;" vertex="1" parent="1">
+          <mxGeometry x="688" y="940" width="305" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="lg9" value="MF-9 • Каталог та аналітика&#10;Похибка E_replay(t), MAE/RMSE/P95,&#10;графіки Recharts, статус BR-I-01" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dbeafe;strokeColor=#1e40af;strokeWidth=1.2;fontSize=9.6;align=left;spacingLeft=8;" vertex="1" parent="1">
+          <mxGeometry x="1012" y="940" width="305" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="lg10" value="MF-10 • Текстові резюме (LLM)&#10;Read-only пояснення епізодів без&#10;впливу на керування сервами" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ede9fe;strokeColor=#6d28d9;strokeWidth=1.2;fontSize=9.6;align=left;spacingLeft=8;" vertex="1" parent="1">
+          <mxGeometry x="1336" y="940" width="305" height="60" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

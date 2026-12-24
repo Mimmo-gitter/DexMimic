@@ -1,0 +1,811 @@
+МІНІСТЕРСТВО ОСВІТИ І НАУКИ УКРАЇНИ
+ХАРКІВСЬКИЙ НАЦІОНАЛЬНИЙ УНІВЕРСИТЕТ РАДІОЕЛЕКТРОНІКИ
+Факультет комп’ютерних наук
+Кафедра програмної інженерії
+ЗВІТ
+з лабораторної роботи № 3
+з дисципліни: «Аналіз та рефакторінг коду»
+на тему: «Розробка бізнес-логіки та функцій адміністрування серверної частини програмної системи»
+ | Виконав: ст. гр. ПЗПІ-24-2 Гонтаренко Дмитро Олексійович Перевірив: доцент кафедри ПІ Лещинський В.О.
+
+Харків 2026
+1 МЕТА РОБОТИ ТА ЗАВДАННЯ
+1.1 Мета лабораторної роботи
+Метою лабораторної роботи № 3 є проєктування, програмна реалізація та комплексна верифікація серверної бізнес-логіки й функцій адміністрування програмної системи DexMimic (роботизована тренувальна рука з керуванням від сенсорної рукавички та журналюванням демонстрацій). Особлива увага приділяється математичним методам оброблення синхронізованих 6-DoF часових рядів (навчання моделей трансляції з темпоральними ознаками та крос-валідаційним підбором регуляризації, автоматизоване оцінювання проти верифікованого числового бейзлайну за правилом BR-I-02, регресійний аналіз поздовжнього дрейфу калібрувань, кінематична аналітика), а також засобам керування бізнес-логікою, резервного копіювання, експорту/імпорту, локалізації (uk-UA та en-US), інтернаціоналізації, захисту персональних даних (GDPR) і керування сертифікатами X.509.
+1.2 Завдання та вихідні вимоги Vision & Scope
+На основі документа Vision & Scope DexMimic v1.1 (розділ 3.1, підсистема Web API, Training, and Analytics) та чотиришарової архітектури серверної частини, створеної у лабораторній роботі № 2, необхідно виконати такі завдання:
+— розробити й реалізувати математичну бізнес-логіку серверної частини: детермінований числовий бейзлайн (MF-3), тренувальний конвеєр на базі NumPy (Ridge Poly-2 та двошаровий MLP) із 12-вимірним темпоральним вектором ознак [u(t), Δu(t)] і груповою k-кратною крос-валідацією за сесіями, автоматичне оцінювання на held-out вибірці з реліз-гейтом BR-I-02 (MF-8), регресійний аналіз дрейфу опору (MF-2), кінематичну діагностику сесій (MF-9) і дворежимне текстове резюмування без впливу на числове керування (MF-10);
+— реалізувати механізми керування бізнес-логікою: динамічну таблицю порогових параметрів (system_settings), автоматичний стратифікований розподіл сесій на вибірки train/held_out (з обов’язковим пропуском failed_excluded за BR-I-01), завантаження SHA-256 верифікованих артефактів, офлайн-попередній перегляд прогнозів і безпечний відкат активної моделі;
+— розробити підсистему адміністрування: незмінний журнал аудиту (audit_logs), стиснене резервне копіювання (.json.gz) із перевіркою SHA-256 та транзакційним відновленням (зокрема у режимі dry_run), експорт/імпорт у форматах UTF-8 JSON/CSV та діагностику PostgreSQL/TimescaleDB;
+— забезпечити локалізацію (uk-UA та en-US), інтернаціоналізацію (форматування UTC і локального часу через zoneinfo, метричну й американську/імперську системи мір, коректне українське алфавітне сортування, метадані напряму тексту LTR/RTL), відповідність вимогам GDPR (ст. 7, 15, 17, 20) і повний життєвий цикл X.509 v3 сертифікатів із підтримкою CRL;
+— побудувати UML-діаграму діяльності та UML-діаграму взаємодії серверної частини у форматі draw.io, верифікувати код автоматичними тестами pytest, статичним аналізатором ruff та живими запитами до контейнерного стеку Docker Compose, зафіксувати код у гілці main репозиторію GitHub.
+2 РОЗРОБКА БІЗНЕС-ЛОГІКИ ТА МАТЕМАТИЧНИХ МЕТОДІВ ОБРОБКИ ДАНИХ
+2.1 Математичні методи 6-DoF трансляції та крос-валідаційного навчання
+Усі алгоритми оброблення телеметрії реалізовано з дотриманням архітектурного обмеження BR-C-01: сервер виконує асинхронне навчання, оцінювання й аналітику на архівних синхронізованих потоках без жодного ендпоінта керування сервоприводами у реальному часі. Як еталон порівняння (MF-3) і безпечний резервний алгоритм використано модуль NumericalBaselineTranslator (backend/app/services/ml/baseline.py, додаток А, лістинг А.2), який нормалізує сирі 16-бітні відліки АЦП ADS1115, виконує експоненційне згладжування (EMA) механічного тремтіння та відображає ступінь згинання у цільовий кут за формулами (2.1)–(2.3):
+ui(t) = clip((NADC,i(t) - Nflat,i) / (Nbent,i - Nflat,i), 0, 1)	(2.1)
+де
+ui(t) — нормований показник згинання i-го каналу (i = 1..6) у момент t;
+NADC,i(t) — сирий 16-бітний відлік АЦП ADS1115 (0..32767);
+Nflat,i, Nbent,i — калібровані опорні відліки прямого та зігнутого станів.
+u~i(t) = αi · ui(t) + (1 - αi) · u~i(t - 1)	(2.2)
+де
+u~i(t) — згладжене значення згинання після каузального фільтра EMA;
+αi — коефіцієнт згладжування каналу (типово 0,20..0,25).
+θbase,i(t) = clip(θmin,i + (θmax,i - θmin,i) · (u~i(t))γi, 0, θhand_max)	(2.3)
+де
+θbase,i(t) — детермінований цільовий кут базового алгоритму, °;
+θmin,i, θmax,i, γi — робочі межі та показник нелінійності каналу;
+θhand_max — апаратне обмеження кута контролера ESP32-S3 (80,0°).
+Для подолання систематичного розходження між лінійним бейзлайном і реальною біомеханічною кінематикою сухожильної руки (міжпальцевий зв’язок між сусідніми каналами, нелінійність гнучких датчиків Spectra Symbol та динамічний гістерезис сервоприводів) у модулі TelemetryMLModelTrainer (backend/app/services/ml/trainer.py, додаток А, лістинг А.1) формується синхронізований 6-DoF датасет лише з валідних тренувальних сесій (BR-I-01). Кожному кадру ставиться у відповідність 12-вимірний темпоральний вектор ознак x(t) = [u(t), Δu(t)], де Δu(t) = u(t) − u(t − 1), причому на першому кадрі кожної сесії Δu(0) = 0, що повністю унеможливлює перетікання стану між різними демонстраціями.
+Навчальний модуль підтримує дві архітектури на чистому NumPy без важких зовнішніх фреймворків: поліноміальну регресію другого степеня з L2-регуляризацією Тихонова (ridge_poly2_6dof, розширення до 91-вимірного базису Φ(x) з попарними перехресними добутками між усіма 12 ознаками) та двошарову нейронну мережу mlp_6x32x6 (функція активації tanh у прихованому шарі, оптимізатор Adam із детермінованим початковим станом та L2-затуханням ваг). Розв’язок Ridge та автоматичний підбір гіперпараметра λ виконуються за формулами (2.4)–(2.5):
+W = (ΦT · Φ + λ · R)-1 · ΦT · Y	(2.4)
+де
+W — матриця вагових коефіцієнтів розмірністю 91 × 6;
+Φ — матриця стандартизованих поліноміальних ознак 2-го степеня (N × 91);
+R — діагональна матриця регуляризації з R0,0 = 0 (вільний член не штрафується);
+Y — матриця фактичних кутів сервоприводів θhand (N × 6), °.
+λ* = argminλ ∈ Λ (1 / K) · Σk=1K MAEval(k)(λ)	(2.5)
+де
+λ* — оптимальний коефіцієнт L2-регуляризації з логарифмічної сітки Λ;
+K — кількість фолдів, сформованих за цілими сесіями (K = min(5, Nsess)).
+Групування фолдів саме за цілими сесіями запобігає витоку даних між суміжними кадрами часового ряду 50 Гц. Стандартизатор (середнє та стандартне відхилення) обчислюється окремо всередині кожного фолду, після чого модель перенавчається на 100 % тренувальних сесій із λ*, серіалізується у формат json_weights, підписується контрольною сумою SHA-256 та бенчмаркується за часом інференсу. Нижче наведено фрагмент побудови 12-вимірних ознак із ізоляцією меж сесій (повний код — у додатку А, лістинг А.1):
+Лістинг 2.1 — Побудова 12-вимірних темпоральних ознак із ізоляцією меж сесій (backend/app/services/ml/trainer.py)
+001 | def build_temporal_features(
+002 |     poses: np.ndarray,
+003 |     session_ids: list[str] | np.ndarray | None = None,
+004 | ) -> np.ndarray:
+005 |     """Build 12-input temporal vector [u(t), u(t) - u(t-1)] resetting delta at session starts."""
+006 |     u = np.asarray(poses, dtype=np.float64)
+007 |     if u.ndim != 2 or u.shape[1] != 6:
+008 |         raise ValueError(f"Expected (N, 6) pose array, got {u.shape}.")
+009 |     if len(u) == 0:
+010 |         return np.empty((0, 12), dtype=np.float64)
+011 |
+012 |     delta = np.zeros_like(u)
+013 |     if len(u) > 1:
+014 |         delta[1:] = u[1:] - u[:-1]
+015 |         if session_ids is not None:
+016 |             ids_arr = np.asarray(session_ids)
+017 |             boundary_mask = ids_arr[1:] != ids_arr[:-1]
+018 |             delta[1:][boundary_mask] = 0.0
+019 |     return np.hstack([u, delta])
+2.2 Автоматичне оцінювання BR-I-02, дрейф калібрувань, кінематика та MF-10
+Запуск маршруту POST /api/v1/evaluations/run автоматично завантажує всі валідні сесії вибірки held_out, верифікує SHA-256 артефакту кандидата (відхиляючи пошкоджені файли з HTTP 409) та обчислює на однакових кадрах поканальні та загальні MAE, RMSE, 95-й перцентиль P95, покращення ΔE і парний t-критерій Стьюдента проти NumericalBaselineTranslator. Відповідно до правила BR-I-02, рішення реліз-гейту округлюється до точності БД Numeric(6,3) перед записом: при MAE_cand ≤ MAE_base кандидат набуває статусу approved, інакше — rejected із блокуванням переведення у статус released. Окремо реалізовано безпечний відкат активного перекладача POST /api/v1/models/rollback та read-only офлайн-порівняння прогнозів POST /api/v1/models/{id}/predict-offline.
+Для завчасного виявлення деградації гнучких сенсорів сервіс analytics_service.py відновлює опори R_flat та R_bent за законом Ома для всіх версій калібрування рукавички й оцінює лінійний тренд методом найменших квадратів (OLS) за формулою (2.6). Для кожної демонстраційної сесії обчислюються кореляція Пірсона r, фазова затримка крос-кореляції, пікова кутова швидкість, запас струму контакту, частка інтервалів резервного бейзлайну (BR-A-02) та інтегральний індекс якості Q ∈ [0; 100] за формулою (2.7):
+βR = Σ((tj - t̄) · (Rj - R̄)) / Σ((tj - t̄)2)	(2.6)
+де
+βR — швидкість поздовжнього дрейфу опору сенсора, Ом/доба;
+tj, Rj — час від початкового калібрування (діб) та опір j-ї версії, Ом.
+Q = clip(100 - 55 · (MAE / tolerr) - 0,5 · Pfallback - 4 · Nevents, 0, 100)	(2.7)
+де
+MAE, tolerr — середня похибка сесії та динамічний поріг BR-I-01, °;
+Pfallback — відсоток тривалості сесії у режимі резервного бейзлайну, %;
+Nevents — кількість зафіксованих інцидентів безпеки або збоїв сенсорів.
+Під час завантаження телеметрії (POST /sessions/{id}/telemetry) сервер читає динамічні пороги з таблиці system_settings і автоматично генерує записи в session_events для подій sensor_open_circuit (V ≥ 3,15 В), sensor_short_fault (V ≤ 0,20 В), contact_halt (перевищення порогу струму контакту руки) та angle_clamped. Якщо кількість апаратних збоїв сягає порогу hardware_fault_exclusion_threshold, сесія автоматично позначається як failed_excluded (причина hardware_fault, правило BR-I-01). Модуль DualModeEpisodeSummarizer (MF-10) підтримує як підключення зовнішнього LLM через httpx при наявності ключа API, так і детерміновану офлайн-генерацію локалізованих резюме українською або англійською мовами без жодного доступу до числового керування.
+2.3 UML-діаграми діяльності та взаємодії серверної частини
+Повний потік керування бізнес-логікою (приймання телеметрії, автоматична детекція збоїв і фільтрація BR-I-01, стратифікований поділ сесій, 12-ознакове навчання з k-кратною крос-валідацією, реліз-гейт BR-I-02, генерування резюме MF-10 та адміністративні потоки резервування, GDPR і PKI) відображено на UML-діаграмі діяльності (рисунок 2.1, вихідний файл — diagrams/activity.drawio). Послідовність синхронних та асинхронних повідомлень між акторами й сервісними компонентами з альтернативним фрагментом alt [BR-I-02 Гейт] наведено на UML-діаграмі взаємодії (рисунок 2.2, вихідний файл — diagrams/sequence.drawio).
+Рисунок 2.1 — UML-діаграма діяльності серверної частини системи DexMimic
+Рисунок 2.2 — UML-діаграма взаємодії (послідовності) серверної частини системи DexMimic
+3 РОЗРОБКА ФУНКЦІЙ АДМІНІСТРУВАННЯ, ІНТЕРНАЦІОНАЛІЗАЦІЇ ТА ЗАХИСТУ ДАНИХ
+3.1 Розширення реляційної схеми БД та конфігурація адміністрування
+Для збереження нормалізованої структури 3NF міграцією Alembic 0002_lab3_admin_i18n_gdpr (backend/alembic/versions/0002_lab3_admin_i18n_gdpr.py) розширено таблицю users шістьма атрибутами (preferred_locale, preferred_timezone, preferred_unit_system, gdpr_consent_at, gdpr_consent_version, anonymized_at) та створено п’ять нових таблиць адміністрування і безпеки (таблиця 3.1). Загальна кількість доменних таблиць і подань у БД зросла до 19 (включно з alembic_version та поданням session_replay_metrics).
+Таблиця 3.1 — Нові реляційні таблиці підсистеми адміністрування та безпеки БД DexMimic
+Таблиця БД | Первинний ключ | Ключові поля та обмеження цілісності
+system_settings | key (VARCHAR 64) | value, value_type CHECK ('float','int','bool','str'), FK updated_by -> users(id)
+audit_logs | id (UUID) | FK actor_id, action, resource_type, status CHECK ('success','failure'), IX(created_at)
+backup_records | id (UUID) | UQ(filename), sha256_checksum CHECK 64-hex, table_count, total_rows, status
+managed_certificates | id (UUID) | UQ(serial_number, fingerprint_sha256), cert_type ('ca','server_tls','edge_device'), not_after > not_before
+gdpr_requests | id (UUID) | FK user_id/requested_by, request_type CHECK (consent/export/erasure), policy_version
+
+3.2 Резервне копіювання, експорт/імпорт даних, аудит та діагностика БД
+Функції адміністрування реалізовано у класі AdminService (backend/app/services/admin_service.py, додаток А, лістинг А.3) і захищено рольовою політикою RBAC (require_roles('maintainer')). Доступні можливості:
+— керування динамічними параметрами (GET/PATCH /api/v1/admin/settings): сувора типізована валідація значень порогів BR-I-01, порогів дрейфу, коефіцієнта поділу вибірки та налаштувань локалі за замовчуванням із фіксацією у audit_logs;
+— резервне копіювання та відновлення (POST /backups, /verify, /restore): формування детермінованого gzip-стисненого знімка JSON (.json.gz) усіх 13 ключових таблиць і зрізів телеметрії, обчислення контрольної суми SHA-256, криптографічна перевірка цілісності архіву та транзакційне відновлення налаштувань із підтримкою безпечного попереднього перегляду dry_run=true;
+— експорт та імпорт (GET /export, POST /import): формування файлів у форматі UTF-8 JSON або CSV із опціональним фільтром exclude_failed=true (дотримання BR-I-01) і автоматичним перерахунком одиниць вимірювання, а також ідемпотентний імпорт налаштувань і апаратних паспортів із підтримкою dry_run;
+— системна діагностика (GET /diagnostics): отримання версій PostgreSQL та TimescaleDB, кількості чанків гіпертаблиці telemetry_samples, статистики обсягів (байт) та кількості рядків по кожній таблиці публічної схеми.
+3.3 Інтернаціоналізація (i18n), локалізація (uk-UA / en-US), GDPR та X.509 PKI
+Модуль інтернаціоналізації (backend/app/core/i18n.py, додаток А, лістинг А.6) забезпечує повноцінну підтримку української (uk-UA) та міжнародної англійської (en-US) локалей з урахуванням усіх критеріїв стандартів інтернаціоналізації (таблиця 3.2). Дотримання вимог GDPR реалізовано у класі GdprService (додаток А, лістинг А.5): реєстрація згоди (ст. 7), формування портативного пакета персональних даних (ст. 15 та 20) і криптографічне знеособлення PII (ст. 17) із заміною електронної пошти на erased-<sha256>@anonymized.local та збереженням неперсональної робототехнічної телеметрії. Керування сертифікатами реалізовано у CertificateService (додаток А, лістинг А.4) за допомогою бібліотеки cryptography: генерація внутрішнього кореневого центру сертифікації RSA-2048 X.509 v3, випуск TLS- і mTLS-сертифікатів для вузлів ESP32 із розширеннями SubjectAlternativeName, криптографічна перевірка підпису, планова ротація, відкликання та формування підписаного списку відкликаних сертифікатів (CRL у форматі PEM). Зведення нових та розширених маршрутів REST API подано в таблиці 3.3.
+Таблиця 3.2 — Реалізовані механізми локалізації та інтернаціоналізації DexMimic
+Компонент i18n / l10n | Локаль uk-UA | Локаль en-US
+Кодування та словники | UTF-8; україномовні повідомлення дрейфу, статусів, GDPR та резюме MF-10 | UTF-8; англомовні повідомлення статусів, аналітики, GDPR та резюме
+Час і часові пояси (zoneinfo) | Універсальний UTC ISO-8601 + локальний час (Europe/Kyiv, ДД.ММ.РРРР ГГ:ХХ:СС) | Універсальний UTC ISO-8601 + локальний час (America/New_York, MM/DD/YYYY hh:mm:ss AM/PM)
+Одиниці вимірювання | Метрична (SI): мм (55,0 мм), град, град/с, кОм, °C | Американська / імперська: дюйми (2,165 in), рад, рад/с, Ом, °F
+Сортування текстів (Collation) | Українська абетка: А Б В Г Ґ Д Е Є Ж З И І Ї Й К Л ... (Г < Ґ, Е < Є, И < І < Ї) | Стандартне регістронезалежне латинське впорядкування
+Напрямок тексту та числа | text_direction = 'ltr', десятковий роздільник ',' (підтримка rtl_probe для ar/he/fa/ur) | text_direction = 'ltr', десятковий роздільник '.' (підтримка rtl_probe)
+
+Таблиця 3.3 — Основні нові та розширені ендпоінти REST API лабораторної роботи № 3
+HTTP-метод і шлях (/api/v1) | Ролі доступу | Призначення в системі
+POST /sessions/auto-split | researcher, maintainer | Детермінований розподіл валідних сесій на train / held_out (пропускає failed_excluded)
+POST /models/train; POST /models/rollback | researcher, maintainer | Навчання 12-ознакових моделей (Ridge/MLP) із k-fold CV та відкат активної моделі
+GET /models/{id}/artifact; POST /predict-offline | Усі ролі | Завантаження SHA-256 артефакту та read-only порівняння з бейзлайном (BR-C-01)
+POST /evaluations/run | researcher, maintainer | Автоматизований прогін на held_out проти бейзлайну, t-тест і гейт BR-I-02
+GET /analytics/gloves/{id}/drift-trend | Усі ролі | OLS-регресія дрейфу опору калібрувань v1..vN та локалізований вердикт
+GET /analytics/sessions/{id}/kinematics, /timeseries, /overview | Усі ролі | Кінематика, фазова затримка, Q, TimescaleDB time_bucket та зведений огляд
+GET /i18n/locale; PATCH /preferences; POST /sort-preview | Усі ролі | Узгодження uk-UA/en-US, часових поясів, одиниць вимірювання та сортування
+CRUD /admin/settings, /backups, /export, /import, /diagnostics, /audit-logs | maintainer | Адміністрування порогів, SHA-256 бекапи, відновлення, UTF-8 JSON/CSV та аудит
+POST/GET /admin/certificates/*; /gdpr/* | maintainer / Усі ролі | X.509 v3 Root CA, випуск/перевірка/ротація/CRL; GDPR згода, експорт і анонімізація
+
+Приклад реалізації криптографічної перевірки цілісності резервної копії наведено в лістингу 3.1 (повні фрагменти адміністрування, PKI, GDPR та інтернаціоналізації винесено у додаток А, лістинги А.3–А.6).
+Лістинг 3.1 — Перевірка контрольної суми SHA-256 резервної копії (backend/app/services/admin_service.py)
+001 |     async def verify_backup(
+002 |         self,
+003 |         *,
+004 |         backup_id: UUID,
+005 |         actor_id: UUID,
+006 |         locale: SupportedLocale = "uk-UA",
+007 |     ) -> BackupVerifyResponse:
+008 |         record = await self.backup_repo.get_by_id(backup_id)
+009 |         if record is None:
+010 |             raise HTTPException(
+011 |                 status_code=status.HTTP_404_NOT_FOUND, detail="Backup record not found."
+012 |             )
+013 |
+014 |         path = Path(record.file_path)
+015 |         if not path.is_file():
+016 |             record.status = "corrupted"
+017 |             await self.db.flush()
+018 |             return BackupVerifyResponse(
+019 |                 backup_id=record.id,
+020 |                 filename=record.filename,
+021 |                 valid=False,
+022 |                 status=record.status,
+023 |                 expected_sha256=record.sha256_checksum,
+024 |                 actual_sha256=None,
+025 |                 message=translate("backup.corrupted", locale),
+026 |             )
+027 |
+028 |         gz_bytes = path.read_bytes()
+029 |         actual_sha = hashlib.sha256(gz_bytes).hexdigest()
+030 |         valid = actual_sha == record.sha256_checksum
+031 |         if valid:
+032 |             try:
+033 |                 parsed = json.loads(gzip.decompress(gz_bytes).decode("utf-8"))
+034 |                 valid = "manifest" in parsed and "tables" in parsed
+035 |             except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+036 |                 valid = False
+037 |
+038 |         record.status = "verified" if valid else "corrupted"
+039 |         await self.db.flush()
+040 |         await self.record_audit(
+041 |             actor_id=actor_id,
+042 |             action="admin.backup_verify",
+043 |             resource_type="backup_record",
+044 |             resource_id=str(record.id),
+045 |             audit_status="success" if valid else "failure",
+046 |             details=f"valid={valid}, sha256={actual_sha[:16]}...",
+047 |         )
+048 |         return BackupVerifyResponse(
+049 |             backup_id=record.id,
+050 |             filename=record.filename,
+051 |             valid=valid,
+052 |             status=record.status,
+053 |             expected_sha256=record.sha256_checksum,
+054 |             actual_sha256=actual_sha,
+055 |             message=translate("backup.verified" if valid else "backup.corrupted", locale),
+056 |         )
+4 ВЕРИФІКАЦІЯ ТА ЕКСПЕРИМЕНТАЛЬНІ РЕЗУЛЬТАТИ
+4.1 Статичний аналіз коду та автоматизоване тестування
+Якість програмного коду та відповідність правилам форматування PEP 8 перевірено інструментами ruff check . та ruff format --check . — зафіксовано 0 помилок та 0 зауважень у всіх 89 файлах бекенда. Для комплексної перевірки математичних функцій і взаємодії API з реальною БД TimescaleDB (dexmimic_test) розроблено 4 нові модульні набори (test_ml_math.py, test_analytics.py, test_i18n.py, test_certificates.py) та 3 наскрізні інтеграційні набори (test_lab3_ml_pipeline_and_analytics.py, test_lab3_admin_backup_export.py, test_lab3_i18n_gdpr_certs.py). Усі 36 тестових сценаріїв (26 модульних і 10 інтеграційних) успішно пройдено за 19,64 с без жодного пропуску (рисунок 4.1).
+Рисунок 4.1 — Протокол проходження всіх 36 модульних та інтеграційних тестів pytest
+4.2 Верифікація живого Docker Compose стеку, ML-оцінювання та дрейфу
+Стек Docker Compose (контейнери dexmimic-timescaledb на базі PostgreSQL 16.16 + TimescaleDB 2.32.1 та dexmimic-api версії 0.3.0) розгорнуто командою docker compose up -d --build. Міграція 0002_lab3_admin_i18n_gdpr та ідемпотентний генератор демонстраційних даних seed_db.py заповнили 9 сесій (2730 відліків телеметрії у гіпертаблиці, 6 тренувальних, 2 контрольні held_out та 1 виключена за BR-I-01), 3 версії калібрування (v1–v3) та кореневий центр сертифікації CA. Протокол живих HTTP-запитів до API (http://127.0.0.1:8000) наведено на рисунку 4.2.
+Рисунок 4.2 — Протокол наскрізної перевірки живих HTTP-запитів до контейнерного REST API v0.3.0
+Результати автоматизованого порівняння навчених моделей проти числового бейзлайну на 100 синхронізованих кадрах двох held-out сесій зведено в таблиці 4.1 та візуалізовано на рисунку 4.3. Обидві моделі з 12-вимірними темпоральними ознаками [u(t), Δu(t)] знизили середню похибку відтворення з 5,247° до 0.279° (Ridge Poly-2, покращення 4.9685°, парний t = 24.7473) та 0.329° (MLP 6×32×6, t = 24.7748), успішно пройшовши реліз-гейт BR-I-02.
+Таблиця 4.1 — Результати навчання (k-fold CV) та автоматизованого оцінювання BR-I-02 на held-out вибірці
+Модель / архітектура | λ* (CV) | CV MAE, ° | Train R² | Held-out MAE, ° | Held-out P95, ° | Затримка, мс | Гейт BR‑I‑02
+baseline-v1.0 (piecewise_linear) | — | — | — | 5.247 | 7.864 | < 0.010 | Еталон
+v0.5-ridge-live (ridge_poly2_6dof) | 0.0001 | 0.3164 | 0.9998 | 0.279 | 0.533 | 0.0731 | Схвалено (True)
+v0.5-mlp-live (mlp_6x32x6) | 0.01 | 1.3393 | 0.9994 | 0.329 | 0.881 | 0.0077 | Схвалено (True)
+
+Рисунок 4.3 — Поканальна похибка на held-out сесіях та траєкторія DoF 3 (Ridge Poly-2 проти бейзлайну)
+Аналіз поздовжнього дрейфу трьох послідовних калібрувань рукавички GLOVE-XIAO-01 (таблиця 4.2, рисунок 4.4) зафіксував зростання опору R_flat у діапазоні від +5,36 % (DoF 1) до +7,14 % (DoF 6) зі швидкістю 132,91..181,55 Ом/доба, що перевищило поріг попередження 5,0 % та автоматично сформувало локалізований вердикт recalibration_advised. Водночас підтверджено створення та перевірку стисненої резервної копії dexmimic_​backup_​20261204T212530Z_​777195.json.gz (69134 байт, 2798 рядків, SHA-256 верифіковано), коректність локалізації uk-UA/en-US, GDPR-експорту та випуск/верифікацію сертифіката X.509 v3 для пристрою HAND-S3-01.dexmimic.local.
+Таблиця 4.2 — Показники OLS-регресії дрейфу опору за трьома версіями калібрування (GLOVE-XIAO-01)
+Канал DoF | R_flat (v1), Ом | R_flat (v3), Ом | Нахил OLS, Ом/доба | Дрейф R_flat, % | Дрейф R_bent, % | Вердикт
+1 (thumb_opposition) | 24914.4 | 26248.8 | 132.91 | 5.36 | 8.08 | recalibration_advised
+2 (thumb_curl) | 24990.3 | 26416.1 | 142.32 | 5.71 | 8.49 | recalibration_advised
+3 (index_curl) | 25066.5 | 26584.6 | 151.82 | 6.06 | 8.89 | recalibration_advised
+4 (middle_curl) | 25142.9 | 26757.6 | 161.74 | 6.42 | 9.32 | recalibration_advised
+5 (ring_curl) | 25219.5 | 26931.7 | 171.78 | 6.79 | 9.75 | recalibration_advised
+6 (pinky_curl) | 25296.4 | 27103.8 | 181.55 | 7.14 | 10.17 | recalibration_advised
+
+Рисунок 4.4 — Поздовжній дрейф опору сенсорів (v1→v3) та порівняння з порогами адміністрування
+Для контрольної сесії «Multi-Finger Grasp — Held-Out Evaluation #02» кінематичний модуль зафіксував пікову швидкість 145.8 deg/s, піковий струм 375.7 мА (нижче порогу контакту 500.0 мА), кореляцію Пірсона r ≥ 0,9949 по всіх шести каналах та інтегральний індекс якості Q = 76.44.
+ВИСНОВКИ
+У ході виконання лабораторної роботи № 3 спроєктовано, програмно реалізовано та всебічно верифіковано бізнес-логіку й підсистему адміністрування серверної частини програмної системи DexMimic:
+— реалізовано математичні методи 6-DoF трансляції та аналізу даних: детермінований числовий бейзлайн (EMA + нелінійне відображення), навчальний модуль NumPy (ridge_poly2_6dof і mlp_6x32x6) із 12-вимірними темпоральними ознаками [u(t), Δu(t)] та сесійно-груповою k-кратною крос-валідацією для автоматичного вибору λ, автоматичне оцінювання на held-out вибірці з реліз-гейтом BR-I-02, регресію дрейфу калібрувань, кінематичну аналітику, запити TimescaleDB time_bucket та дворежимне резюмування MF-10;
+— впроваджено засоби керування бізнес-логікою та адміністрування системи: динамічні налаштування system_settings, незмінні журнали audit_logs, стиснене резервне копіювання (.json.gz) із SHA-256 верифікацією та відновленням, експорт/імпорт у UTF-8 JSON/CSV, діагностику БД, двомовну локалізацію (uk-UA та en-US з конвертацією часових поясів, систем мір і українським алфавітним сортуванням), відповідність GDPR та повний цикл X.509 v3 PKI/CRL;
+— побудовано UML-діаграми діяльності та взаємодії (diagrams/activity.drawio та diagrams/sequence.drawio), оновлено специфікацію OpenAPI 3.1 та підтверджено коректність реалізації проходженням усіх 36 тестів pytest за 19,64 с (0 помилок ruff) і живим тестуванням Docker Compose стеку: моделі v0.5-ridge-live та v0.5-mlp-live досягли held-out MAE 0,279° і 0,329° проти 5,247° у числового бейзлайну.
+ПЕРЕЛІК ДЖЕРЕЛ ПОСИЛАННЯ
+1. FastAPI Documentation : modern web framework for building APIs with Python / Sebastián Ramírez. URL: https://fastapi.tiangolo.com/ (дата звернення: 04.12.2026).
+2. NumPy Documentation : Fundamental package for scientific computing with Python. URL: https://numpy.org/doc/stable/ (дата звернення: 04.12.2026).
+3. Python Cryptography (pyca/cryptography) : X.509 PKI & Hazmat Primitives Documentation. URL: https://cryptography.io/en/latest/ (дата звернення: 04.12.2026).
+4. TimescaleDB Documentation : Hypertables, time_bucket and Time-Series Analytics on PostgreSQL. URL: https://docs.timescale.com/ (дата звернення: 04.12.2026).
+5. Regulation (EU) 2016/679 (General Data Protection Regulation, GDPR). URL: https://eur-lex.europa.eu/eli/reg/2016/679/oj (дата звернення: 04.12.2026).
+6. ДСТУ 3008:2015. Інформація та документація. Звіти у сфері науки і техніки. Структура та правила оформлення. Київ : ДП «УкрНДНЦ», 2016. 26 с.
+7. ДСТУ 8302:2015. Інформація та документація. Бібліографічне посилання. Загальні положення та правила складання. Київ : ДП «УкрНДНЦ», 2016. 17 с.
+ДОДАТОК А
+Ключові фрагменти програмної реалізації бізнес-логіки та адміністрування
+Лістинг А.1 — Крос-валідаційний вибір λ та тренування Ridge Poly-2 / MLP (backend/app/services/ml/trainer.py)
+001 | def _select_best_lambda_cv(
+002 |     x: np.ndarray,
+003 |     y: np.ndarray,
+004 |     session_ids: np.ndarray,
+005 |     *,
+006 |     is_mlp: bool,
+007 | ) -> tuple[float, float | None]:
+008 |     """Run session-grouped k-fold cross-validation to select optimal L2 lambda."""
+009 |     unique_sessions = list(dict.fromkeys(session_ids.tolist()))
+010 |     if len(unique_sessions) < 2:
+011 |         return DEFAULT_LAMBDA, None
+012 |
+013 |     k_folds = min(5, len(unique_sessions))
+014 |     folds = [set(unique_sessions[i::k_folds]) for i in range(k_folds)]
+015 |     grid = MLP_LAMBDA_GRID if is_mlp else RIDGE_LAMBDA_GRID
+016 |
+017 |     best_lambda = DEFAULT_LAMBDA
+018 |     best_cv_mae = float("inf")
+019 |
+020 |     for cand_lambda in grid:
+021 |         fold_maes: list[float] = []
+022 |         for val_sessions in folds:
+023 |             val_mask = np.isin(session_ids, list(val_sessions))
+024 |             train_mask = ~val_mask
+025 |             if not np.any(train_mask) or not np.any(val_mask):
+026 |                 continue
+027 |
+028 |             if is_mlp:
+029 |                 params = _fit_mlp(x[train_mask], y[train_mask], cand_lambda, epochs=75)
+030 |                 preds = _predict_mlp(params, x[val_mask])
+031 |             else:
+032 |                 params = _fit_ridge_poly2(x[train_mask], y[train_mask], cand_lambda)
+033 |                 preds = _predict_ridge_poly2(params, x[val_mask])
+034 |             fold_maes.append(float(np.mean(np.abs(y[val_mask] - preds))))
+035 |
+036 |         if fold_maes:
+037 |             mean_cv_mae = sum(fold_maes) / len(fold_maes)
+038 |             if mean_cv_mae < best_cv_mae:
+039 |                 best_cv_mae = mean_cv_mae
+040 |                 best_lambda = float(cand_lambda)
+041 |
+042 |     return best_lambda, (round(best_cv_mae, 4) if best_cv_mae < float("inf") else None)
+043 |
+044 |
+045 | def train_model_in_memory(
+046 |     x: np.ndarray,
+047 |     y: np.ndarray,
+048 |     session_ids: np.ndarray,
+049 |     *,
+050 |     architecture: str,
+051 | ) -> dict[str, Any]:
+052 |     """Train either Ridge Poly-2 or 2-layer MLP with automatic session-grouped CV."""
+053 |     is_mlp = "mlp" in architecture.lower()
+054 |     best_lambda, cv_mae = _select_best_lambda_cv(x, y, session_ids, is_mlp=is_mlp)
+055 |
+056 |     if is_mlp:
+057 |         params = _fit_mlp(x, y, best_lambda, epochs=180)
+058 |         preds = _predict_mlp(params, x)
+059 |     else:
+060 |         params = _fit_ridge_poly2(x, y, best_lambda)
+061 |         preds = _predict_ridge_poly2(params, x)
+062 |
+063 |     train_mae, train_rmse, train_r2 = _regression_metrics(y, preds)
+064 |
+065 |     # Benchmark mean single-frame inference latency across 100 iterations
+066 |     probe = x[:1]
+067 |     t0 = time.perf_counter()
+068 |     for _ in range(100):
+069 |         if is_mlp:
+070 |             _predict_mlp(params, probe)
+071 |         else:
+072 |             _predict_ridge_poly2(params, probe)
+073 |     latency_ms = round(((time.perf_counter() - t0) / 100.0) * 1000.0, 4)
+074 |
+075 |     serialized_weights = (
+076 |         {
+077 |             "hidden_dim": int(params["hidden_dim"]),
+078 |             "w1": params["w1"].tolist(),
+079 |             "b1": params["b1"].tolist(),
+080 |             "w2": params["w2"].tolist(),
+081 |             "b2": params["b2"].tolist(),
+082 |         }
+083 |         if is_mlp
+084 |         else {"weights": params["weights"].tolist()}
+085 |     )
+086 |
+087 |     return {
+088 |         "schema_version": "dexmimic.weights.v1",
+089 |         "architecture": architecture,
+090 |         "model_family": params["model_family"],
+091 |         "feature_mode": "temporal_12f",
+092 |         "input_dim": 12,
+093 |         "output_dim": 6,
+094 |         "scaler_mean": params["scaler_mean"].tolist(),
+095 |         "scaler_std": params["scaler_std"].tolist(),
+096 |         "best_lambda": best_lambda,
+097 |         "cv_mae_deg": cv_mae,
+098 |         "train_mae_deg": train_mae,
+099 |         "train_rmse_deg": train_rmse,
+100 |         "train_r2": train_r2,
+101 |         "train_frame_count": int(len(x)),
+102 |         "inference_latency_ms": latency_ms,
+103 |         "trained_at": datetime.now(UTC).isoformat(),
+104 |         "parameters": serialized_weights,
+105 |     }
+Лістинг А.2 — Верифікований числовий бейзлайн із EMA-фільтром (backend/app/services/ml/baseline.py)
+001 | class NumericalBaselineTranslator:
+002 |     """Deterministic piecewise-linear/power baseline and safe fallback translator."""
+003 |
+004 |     def __init__(
+005 |         self,
+006 |         *,
+007 |         min_angles_deg: list[float] | None = None,
+008 |         max_angles_deg: list[float] | None = None,
+009 |         gammas: list[float] | None = None,
+010 |         smoothing_alphas: list[float] | None = None,
+011 |         hand_max_angle_deg: float = 80.0,
+012 |     ) -> None:
+013 |         self.min_angles = np.asarray(min_angles_deg or [0.0] * 6, dtype=np.float64)
+014 |         self.max_angles = np.asarray(max_angles_deg or [hand_max_angle_deg] * 6, dtype=np.float64)
+015 |         self.gammas = np.asarray(gammas or [1.0] * 6, dtype=np.float64)
+016 |         self.smoothing_alphas = np.asarray(smoothing_alphas or [0.25] * 6, dtype=np.float64)
+017 |         self.hand_max_angle_deg = float(hand_max_angle_deg)
+018 |
+019 |     @staticmethod
+020 |     def normalize_adc(adc_raw: int, flat_adc_raw: int, bent_adc_raw: int) -> float:
+021 |         """Map raw 16-bit ADS1115 reading into calibrated [0.0, 1.0] bend ratio."""
+022 |         span = bent_adc_raw - flat_adc_raw
+023 |         if span <= 0:
+024 |             raise ValueError("bent_adc_raw must exceed flat_adc_raw for monotonic calibration.")
+025 |         ratio = (adc_raw - flat_adc_raw) / float(span)
+026 |         return float(np.clip(ratio, 0.0, 1.0))
+027 |
+028 |     def apply_ema_sequence(self, norm_matrix: np.ndarray) -> np.ndarray:
+029 |         """Apply causal per-channel EMA smoothing along time axis (N, 6)."""
+030 |         arr = np.asarray(norm_matrix, dtype=np.float64)
+031 |         if arr.ndim != 2 or arr.shape[1] != 6:
+032 |             raise ValueError(f"Expected (N, 6) matrix for EMA smoothing, got {arr.shape}.")
+033 |         if len(arr) == 0:
+034 |             return arr.copy()
+035 |
+036 |         smoothed = np.empty_like(arr)
+037 |         smoothed[0] = arr[0]
+038 |         one_minus_alpha = 1.0 - self.smoothing_alphas
+039 |         for t in range(1, len(arr)):
+040 |             smoothed[t] = self.smoothing_alphas * arr[t] + one_minus_alpha * smoothed[t - 1]
+041 |         return smoothed
+042 |
+043 |     def predict_angles(
+044 |         self,
+045 |         norm_matrix: np.ndarray,
+046 |         *,
+047 |         apply_ema: bool = False,
+048 |     ) -> np.ndarray:
+049 |         """Translate calibrated 6-DoF bend ratios [0, 1] into clamped servo target angles."""
+050 |         arr = np.clip(np.asarray(norm_matrix, dtype=np.float64), 0.0, 1.0)
+051 |         if arr.ndim != 2 or arr.shape[1] != 6:
+052 |             raise ValueError(f"Expected (N, 6) normalized matrix, got {arr.shape}.")
+053 |
+054 |         u = self.apply_ema_sequence(arr) if apply_ema else arr
+055 |         curved = np.power(u, self.gammas)
+056 |         targets = self.min_angles + (self.max_angles - self.min_angles) * curved
+057 |         return np.clip(targets, 0.0, self.hand_max_angle_deg)
+Лістинг А.3 — Створення та відновлення стисненої резервної копії (backend/app/services/admin_service.py)
+001 |     async def create_backup(self, *, actor_id: UUID) -> BackupRecord:
+002 |         self.backups_dir.mkdir(parents=True, exist_ok=True)
+003 |         now = datetime.now(UTC)
+004 |         filename = f"dexmimic_backup_{now.strftime('%Y%m%dT%H%M%SZ')}_{now.microsecond:06d}.json.gz"
+005 |         file_path = self.backups_dir / filename
+006 |
+007 |         snapshot_tables: dict[str, list[dict[str, Any]]] = {}
+008 |         total_rows = 0
+009 |         for table_name, model_cls in BACKUP_EXPORT_MODELS:
+010 |             rows = (await self.db.execute(select(model_cls))).scalars().all()
+011 |             serialized = [_serialize_model_row(r) for r in rows]
+012 |             snapshot_tables[table_name] = serialized
+013 |             total_rows += len(serialized)
+014 |
+015 |         # Include telemetry count & latest 5000 samples for bounded portable snapshot
+016 |         telem_rows = (
+017 |             (
+018 |                 await self.db.execute(
+019 |                     select(TelemetrySample).order_by(TelemetrySample.recorded_at.desc()).limit(5000)
+020 |                 )
+021 |             )
+022 |             .scalars()
+023 |             .all()
+024 |         )
+025 |         snapshot_tables["telemetry_samples"] = [_serialize_model_row(r) for r in telem_rows]
+026 |         total_rows += len(telem_rows)
+027 |
+028 |         rev = (
+029 |             await self.db.execute(text("SELECT version_num FROM alembic_version LIMIT 1"))
+030 |         ).scalar_one_or_none() or "0002_lab3_admin_i18n_gdpr"
+031 |
+032 |         bundle = {
+033 |             "manifest": {
+034 |                 "service": settings.app_name,
+035 |                 "version": settings.app_version,
+036 |                 "schema_revision": rev,
+037 |                 "created_at": now.isoformat(),
+038 |                 "table_count": len(snapshot_tables),
+039 |                 "total_rows": total_rows,
+040 |             },
+041 |             "tables": snapshot_tables,
+042 |         }
+043 |         raw_json = json.dumps(bundle, default=_json_default, ensure_ascii=False).encode("utf-8")
+044 |         gz_bytes = gzip.compress(raw_json, mtime=0)
+045 |         file_path.write_bytes(gz_bytes)
+046 |         sha256_hex = hashlib.sha256(gz_bytes).hexdigest()
+047 |
+048 |         record = BackupRecord(
+049 |             filename=filename,
+050 |             file_path=str(file_path),
+051 |             size_bytes=len(gz_bytes),
+052 |             sha256_checksum=sha256_hex,
+053 |             table_count=len(snapshot_tables),
+054 |             total_rows=total_rows,
+055 |             schema_revision=str(rev),
+056 |             status="created",
+057 |             created_by=actor_id,
+058 |         )
+059 |         created = await self.backup_repo.add(record)
+060 |         await self.record_audit(
+061 |             actor_id=actor_id,
+062 |             action="admin.backup_create",
+063 |             resource_type="backup_record",
+064 |             resource_id=str(created.id),
+065 |             details=f"file={filename}, rows={total_rows}, sha256={sha256_hex[:16]}...",
+066 |         )
+067 |         return created
+Лістинг А.4 — Випуск і перевірка підпису X.509 v3 сертифіката (backend/app/services/certificate_service.py)
+001 |     async def issue_certificate(
+002 |         self,
+003 |         *,
+004 |         common_name: str,
+005 |         cert_type: str,
+006 |         valid_days: int,
+007 |         san_dns: list[str],
+008 |         device_code: str | None,
+009 |         actor_id: UUID,
+010 |     ) -> tuple[ManagedCertificate, str]:
+011 |         _, ca_cert, ca_key = await self.bootstrap_or_load_ca(actor_id=actor_id)
+012 |         leaf_key = _generate_rsa_key()
+013 |         now = datetime.now(UTC)
+014 |         not_after = now + timedelta(days=valid_days)
+015 |
+016 |         eku = (
+017 |             [ExtendedKeyUsageOID.SERVER_AUTH]
+018 |             if cert_type == "server_tls"
+019 |             else [ExtendedKeyUsageOID.CLIENT_AUTH]
+020 |         )
+021 |         dns_names = [x509.DNSName(name) for name in (san_dns or [common_name])]
+022 |
+023 |         leaf_cert = (
+024 |             x509.CertificateBuilder()
+025 |             .subject_name(_build_name(common_name))
+026 |             .issuer_name(ca_cert.subject)
+027 |             .public_key(leaf_key.public_key())
+028 |             .serial_number(x509.random_serial_number())
+029 |             .not_valid_before(now)
+030 |             .not_valid_after(not_after)
+031 |             .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+032 |             .add_extension(
+033 |                 x509.KeyUsage(
+034 |                     digital_signature=True,
+035 |                     content_commitment=False,
+036 |                     key_encipherment=True,
+037 |                     data_encipherment=False,
+038 |                     key_agreement=False,
+039 |                     key_cert_sign=False,
+040 |                     crl_sign=False,
+041 |                     encipher_only=False,
+042 |                     decipher_only=False,
+043 |                 ),
+044 |                 critical=True,
+045 |             )
+046 |             .add_extension(x509.ExtendedKeyUsage(eku), critical=False)
+047 |             .add_extension(x509.SubjectAlternativeName(dns_names), critical=False)
+048 |             .sign(ca_key, hashes.SHA256())
+049 |         )
+050 |
+051 |         cert_pem = leaf_cert.public_bytes(serialization.Encoding.PEM).decode("utf-8")
+052 |         key_pem = leaf_key.private_bytes(
+053 |             encoding=serialization.Encoding.PEM,
+054 |             format=serialization.PrivateFormat.PKCS8,
+055 |             encryption_algorithm=serialization.NoEncryption(),
+056 |         ).decode("utf-8")
+057 |         fp_hex = leaf_cert.fingerprint(hashes.SHA256()).hex()
+058 |         serial_hex = format(leaf_cert.serial_number, "x")
+059 |
+060 |         record = ManagedCertificate(
+061 |             serial_number=serial_hex,
+062 |             common_name=common_name,
+063 |             cert_type=cert_type,
+064 |             device_code=device_code,
+065 |             subject_dn=leaf_cert.subject.rfc4514_string(),
+066 |             issuer_dn=leaf_cert.issuer.rfc4514_string(),
+067 |             fingerprint_sha256=fp_hex,
+068 |             not_before=now,
+069 |             not_after=not_after,
+070 |             status="active",
+071 |             pem_certificate=cert_pem,
+072 |             issued_by=actor_id,
+073 |         )
+074 |         created = await self.cert_repo.add(record)
+075 |         self.db.add(
+076 |             AuditLog(
+077 |                 actor_id=actor_id,
+078 |                 action="pki.cert_issue",
+079 |                 resource_type="managed_certificate",
+080 |                 resource_id=str(created.id),
+081 |                 status="success",
+082 |                 details=f"cn={common_name}, type={cert_type}, serial={serial_hex}",
+083 |             )
+084 |         )
+085 |         await self.db.flush()
+086 |         return created, key_pem
+087 |
+088 |     async def verify_certificate(self, *, cert_id: UUID) -> CertificateVerifyResponse:
+089 |         record = await self.cert_repo.get_by_id(cert_id)
+090 |         if record is None:
+091 |             raise HTTPException(
+092 |                 status_code=status.HTTP_404_NOT_FOUND, detail="Certificate not found."
+093 |             )
+094 |
+095 |         ca_record = await self.cert_repo.get_active_ca()
+096 |         if ca_record is None:
+097 |             raise HTTPException(
+098 |                 status_code=status.HTTP_409_CONFLICT, detail="Internal Root CA not initialized."
+099 |             )
+100 |
+101 |         ca_cert = x509.load_pem_x509_certificate(ca_record.pem_certificate.encode("utf-8"))
+102 |         leaf_cert = x509.load_pem_x509_certificate(record.pem_certificate.encode("utf-8"))
+103 |         ca_pub = ca_cert.public_key()
+104 |         assert isinstance(ca_pub, rsa.RSAPublicKey)
+105 |
+106 |         sig_valid = False
+107 |         try:
+108 |             assert leaf_cert.signature_hash_algorithm is not None
+109 |             ca_pub.verify(
+110 |                 leaf_cert.signature,
+111 |                 leaf_cert.tbs_certificate_bytes,
+112 |                 padding.PKCS1v15(),
+113 |                 leaf_cert.signature_hash_algorithm,
+114 |             )
+115 |             sig_valid = True
+116 |         except (InvalidSignature, ValueError):
+117 |             sig_valid = False
+118 |
+119 |         now = datetime.now(UTC)
+120 |         in_window = leaf_cert.not_valid_before_utc <= now <= leaf_cert.not_valid_after_utc
+121 |         not_revoked = record.status == "active"
+122 |
+123 |         return CertificateVerifyResponse(
+124 |             certificate_id=record.id,
+125 |             serial_number=record.serial_number,
+126 |             common_name=record.common_name,
+127 |             signature_valid=sig_valid,
+128 |             within_validity_window=in_window,
+129 |             not_revoked=not_revoked,
+130 |             overall_valid=(sig_valid and in_window and not_revoked),
+131 |             status=record.status,
+132 |         )
+Лістинг А.5 — Знеособлення PII за ст. 17 GDPR із збереженням телеметрії (backend/app/services/gdpr_service.py)
+001 |     async def anonymize_user(
+002 |         self,
+003 |         *,
+004 |         target_user_id: UUID,
+005 |         actor_id: UUID,
+006 |     ) -> GdprAnonymizeResponse:
+007 |         user = await self.user_repo.get_by_id(target_user_id)
+008 |         if user is None:
+009 |             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+010 |         if user.anonymized_at is not None:
+011 |             raise HTTPException(
+012 |                 status_code=status.HTTP_409_CONFLICT,
+013 |                 detail="User PII has already been anonymized.",
+014 |             )
+015 |
+016 |         now = datetime.now(UTC)
+017 |         digest = hashlib.sha256(f"{user.id}:{secrets.token_hex(16)}".encode()).hexdigest()[:16]
+018 |         anonymized_email = f"erased-{digest}@anonymized.local"
+019 |
+020 |         user.email = anonymized_email
+021 |         user.full_name = "Anonymized User"
+022 |         user.password_hash = hash_password(secrets.token_urlsafe(32))
+023 |         user.is_active = False
+024 |         user.gdpr_consent_at = None
+025 |         user.gdpr_consent_version = None
+026 |         user.anonymized_at = now
+027 |
+028 |         # Scrub free-text operator notes while preserving non-PII sensor/servo telemetry
+029 |         calibrations = (
+030 |             (
+031 |                 await self.db.execute(
+032 |                     select(CalibrationProfile).where(CalibrationProfile.operator_id == user.id)
+033 |                 )
+034 |             )
+035 |             .scalars()
+036 |             .all()
+037 |         )
+038 |         for c in calibrations:
+039 |             c.notes = None
+040 |
+041 |         sessions = (
+042 |             (
+043 |                 await self.db.execute(
+044 |                     select(DemonstrationSession).where(DemonstrationSession.operator_id == user.id)
+045 |                 )
+046 |             )
+047 |             .scalars()
+048 |             .all()
+049 |         )
+050 |         for s in sessions:
+051 |             s.notes = None
+052 |
+053 |         await self.gdpr_repo.add(
+054 |             GdprRequest(
+055 |                 user_id=user.id,
+056 |                 request_type="erasure_anonymize",
+057 |                 status="completed",
+058 |                 policy_version=settings.gdpr_policy_version,
+059 |                 details=(
+060 |                     "GDPR Art. 17 PII pseudonymization completed; "
+061 |                     "non-PII robotics telemetry retained."
+062 |                 ),
+063 |                 requested_by=actor_id,
+064 |             )
+065 |         )
+066 |         self.db.add(
+067 |             AuditLog(
+068 |                 actor_id=actor_id,
+069 |                 action="gdpr.erasure_anonymize",
+070 |                 resource_type="user",
+071 |                 resource_id=str(user.id),
+072 |                 status="success",
+073 |                 details=f"anonymized_email={anonymized_email}",
+074 |             )
+075 |         )
+076 |         await self.db.flush()
+077 |
+078 |         preserved_sessions = int(
+079 |             (
+080 |                 await self.db.execute(
+081 |                     select(func.count(DemonstrationSession.id)).where(
+082 |                         DemonstrationSession.operator_id == user.id
+083 |                     )
+084 |                 )
+085 |             ).scalar_one()
+086 |         )
+087 |         preserved_cals = int(
+088 |             (
+089 |                 await self.db.execute(
+090 |                     select(func.count(CalibrationProfile.id)).where(
+091 |                         CalibrationProfile.operator_id == user.id
+092 |                     )
+093 |                 )
+094 |             ).scalar_one()
+095 |         )
+096 |         return GdprAnonymizeResponse(
+097 |             user_id=user.id,
+098 |             anonymized_email=anonymized_email,
+099 |             anonymized_at=now,
+100 |             preserved_sessions_count=preserved_sessions,
+101 |             preserved_calibrations_count=preserved_cals,
+102 |             message="User PII erased via cryptographic pseudonymization (GDPR Art. 17).",
+103 |         )
+Лістинг А.6 — Українське алфавітне сортування, часові пояси та одиниці виміру (backend/app/core/i18n.py)
+001 | def negotiate_locale(
+002 |     *,
+003 |     lang_param: str | None = None,
+004 |     accept_language: str | None = None,
+005 |     user_preferred_locale: str | None = None,
+006 |     default_locale: SupportedLocale = "uk-UA",
+007 | ) -> SupportedLocale:
+008 |     """Resolve effective locale: ?lang= > Accept-Language > user preference > default."""
+009 |     for candidate in (lang_param, accept_language, user_preferred_locale):
+010 |         normalized = normalize_locale(candidate)
+011 |         if normalized is not None:
+012 |             return normalized
+013 |     return default_locale
+014 |
+015 |
+016 | def translate(key: str, locale: SupportedLocale = "uk-UA") -> str:
+017 |     """Look up a UTF-8 localized message string with fallback to en-US and key."""
+018 |     catalog = MESSAGES.get(locale, MESSAGES["uk-UA"])
+019 |     if key in catalog:
+020 |         return catalog[key]
+021 |     return MESSAGES["en-US"].get(key, key)
+022 |
+023 |
+024 | def validate_timezone(tz_name: str) -> ZoneInfo:
+025 |     """Validate an IANA timezone name (e.g. 'Europe/Kyiv', 'UTC', 'America/New_York')."""
+026 |     try:
+027 |         return ZoneInfo(tz_name)
+028 |     except ZoneInfoNotFoundError as exc:
+029 |         raise ValueError(f"Unknown IANA timezone: '{tz_name}'.") from exc
+030 |
+031 |
+032 | def format_datetime_localized(
+033 |     dt: datetime,
+034 |     *,
+035 |     locale: SupportedLocale = "uk-UA",
+036 |     timezone_name: str = "Europe/Kyiv",
+037 | ) -> dict[str, str]:
+038 |     """Return canonical UTC ISO-8601 alongside timezone-converted localized display strings."""
+039 |     dt_utc = dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
+040 |     tz = validate_timezone(timezone_name)
+041 |     dt_local = dt_utc.astimezone(tz)
+042 |
+043 |     if locale == "uk-UA":
+044 |         formatted = dt_local.strftime("%d.%m.%Y %H:%M:%S")
+045 |     else:
+046 |         formatted = dt_local.strftime("%m/%d/%Y %I:%M:%S %p")
+047 |
+048 |     return {
+049 |         "utc_iso": dt_utc.isoformat(),
+050 |         "local_iso": dt_local.isoformat(),
+051 |         "formatted": formatted,
+052 |         "timezone": timezone_name,
+053 |     }
+054 |
+055 |
+056 | def convert_measurement(
+057 |     value: float,
+058 |     quantity: MeasurementQuantity,
+059 |     unit_system: UnitSystem = "metric",
+060 | ) -> tuple[float, str]:
+061 |     """Convert physical quantities between Metric (SI) and US/Imperial customary units."""
+062 |     if unit_system == "metric":
+063 |         if quantity == "length_mm":
+064 |             return round(value, 3), "mm"
+065 |         if quantity == "angle_deg":
+066 |             return round(value, 3), "deg"
+067 |         if quantity == "angular_speed_deg_s":
+068 |             return round(value, 3), "deg/s"
+069 |         if quantity == "resistance_ohm":
+070 |             return round(value / 1000.0, 3), "kOhm"
+071 |         if quantity == "temperature_c":
+072 |             return round(value, 2), "°C"
+073 |
+074 |     if quantity == "length_mm":
+075 |         return round(value / 25.4, 3), "in"
+076 |     if quantity == "angle_deg":
+077 |         return round(math.radians(value), 4), "rad"
+078 |     if quantity == "angular_speed_deg_s":
+079 |         return round(math.radians(value), 4), "rad/s"
+080 |     if quantity == "resistance_ohm":
+081 |         return round(value, 1), "Ohm"
+082 |     if quantity == "temperature_c":
+083 |         return round(value * 9.0 / 5.0 + 32.0, 2), "°F"
+084 |
+085 |     raise ValueError(f"Unsupported quantity '{quantity}' or unit system '{unit_system}'.")
+086 |
+087 |
+088 | def get_text_direction(language_tag: str) -> Literal["ltr", "rtl"]:
+089 |     """Determine writing direction (LTR vs RTL) for any BCP-47 language tag."""
+090 |     primary = language_tag.strip().lower().split("-")[0].split("_")[0]
+091 |     return "rtl" if primary in RTL_LANGUAGE_PREFIXES else "ltr"
+092 |
+093 |
+094 | def ukrainian_sort_key(text: str) -> tuple[tuple[int, int, str], ...]:
+095 |     """Locale-aware Ukrainian collation key placing Ґ after Г, Є after Е, І/Ї after И."""
+096 |     key_parts: list[tuple[int, int, str]] = []
+097 |     for ch in text:
+098 |         lower = ch.lower()
+099 |         rank = _UK_CHAR_RANK.get(lower)
+100 |         if rank is not None:
+101 |             # Primary weight: alphabet index; secondary weight: lowercase before uppercase
+102 |             key_parts.append((0, rank, ch))
+103 |         elif lower.isascii() and lower.isalnum():
+104 |             key_parts.append((1, ord(lower), ch))
+105 |         else:
+106 |             key_parts.append((2, ord(lower), ch))
+107 |     return tuple(key_parts)
+108 |
+109 |
+110 | def sort_texts_localized(items: list[str], locale: SupportedLocale = "uk-UA") -> list[str]:
+111 |     """Sort strings according to the target locale's alphabetical collation rules."""
+112 |     if locale == "uk-UA":
+113 |         return sorted(items, key=ukrainian_sort_key)
+114 |     return sorted(items, key=lambda s: (s.casefold(), s))

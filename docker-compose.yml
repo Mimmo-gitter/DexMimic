@@ -3,6 +3,8 @@ services:
     image: timescale/timescaledb:latest-pg16
     container_name: dexmimic-timescaledb
     restart: unless-stopped
+    networks:
+      - dexmimic-net
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-dexmimic}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dexmimic_dev_pass}
@@ -18,12 +20,33 @@ services:
       timeout: 5s
       retries: 15
 
+  mqtt:
+    image: eclipse-mosquitto:2
+    container_name: dexmimic-mosquitto
+    restart: unless-stopped
+    networks:
+      - dexmimic-net
+    ports:
+      - "${MQTT_PORT:-1883}:1883"
+      - "${MQTT_WS_PORT:-9001}:9001"
+    volumes:
+      - ./docker/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - mosquitto_data:/mosquitto/data
+    healthcheck:
+      test: ["CMD-SHELL", "mosquitto_sub -h 127.0.0.1 -p 1883 -t '$$SYS/#' -C 1 -i healthcheck -W 3 >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
   api:
     build:
       context: ./backend
       dockerfile: Dockerfile
     container_name: dexmimic-api
     restart: unless-stopped
+    networks:
+      - dexmimic-net
     depends_on:
       db:
         condition: service_healthy
@@ -33,8 +56,10 @@ services:
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dexmimic-dev-secret-change-in-production-32bytes}
       JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
       JWT_ACCESS_TOKEN_EXPIRE_MINUTES: ${JWT_ACCESS_TOKEN_EXPIRE_MINUTES:-120}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173}
       REPLAY_ERROR_TOLERANCE_DEG: ${REPLAY_ERROR_TOLERANCE_DEG:-10.0}
       MODEL_ARTIFACTS_DIR: ${MODEL_ARTIFACTS_DIR:-storage/models}
+      OTA_FIRMWARE_DIR: ${OTA_FIRMWARE_DIR:-storage/firmware}
       BACKUPS_DIR: ${BACKUPS_DIR:-storage/backups}
       CERTIFICATES_DIR: ${CERTIFICATES_DIR:-storage/certs}
       DEFAULT_LOCALE: ${DEFAULT_LOCALE:-uk-UA}
@@ -44,6 +69,8 @@ services:
       LLM_API_BASE_URL: ${LLM_API_BASE_URL:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_MODEL_NAME: ${LLM_MODEL_NAME:-gpt-4o-mini}
+    volumes:
+      - api_storage:/app/storage
     ports:
       - "${API_PORT:-8000}:8000"
     healthcheck:
@@ -51,6 +78,73 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+      start_period: 15s
+
+  iot-edge:
+    build:
+      context: ./iot/edge_client
+      dockerfile: Dockerfile
+    container_name: dexmimic-iot-edge
+    restart: unless-stopped
+    networks:
+      - dexmimic-net
+    depends_on:
+      api:
+        condition: service_healthy
+      mqtt:
+        condition: service_healthy
+    environment:
+      EDGE_DATA_DIR: /data
+      EDGE_DEVICE_CODE: ${EDGE_DEVICE_CODE:-GLOVE-XIAO-01}
+      EDGE_HAND_DEVICE_CODE: ${EDGE_HAND_DEVICE_CODE:-HAND-S3-01}
+      EDGE_API_BASE_URL: http://api:8000
+      EDGE_API_EMAIL: ${EDGE_API_EMAIL:-operator@dexmimic.io}
+      EDGE_API_PASSWORD: ${EDGE_API_PASSWORD:-Operator123!}
+      EDGE_MQTT_HOST: mqtt
+      EDGE_MQTT_PORT: "1883"
+      EDGE_MQTT_PUBLISH_INTERVAL_MS: ${EDGE_MQTT_PUBLISH_INTERVAL_MS:-100}
+      EDGE_SAMPLING_RATE_HZ: ${EDGE_SAMPLING_RATE_HZ:-50}
+      EDGE_POWER_MODE: ${EDGE_POWER_MODE:-option_a_usbc}
+      EDGE_LIPO_CAPACITY_MAH: ${EDGE_LIPO_CAPACITY_MAH:-650}
+    volumes:
+      - iot_data:/data
+    ports:
+      - "${EDGE_PORT:-8090}:8090"
+    healthcheck:
+      test: ["CMD-SHELL", "uv run --no-sync python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    container_name: dexmimic-web
+    restart: unless-stopped
+    networks:
+      - dexmimic-net
+    depends_on:
+      api:
+        condition: service_healthy
+      iot-edge:
+        condition: service_healthy
+    ports:
+      - "${WEB_PORT:-3000}:80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+networks:
+  dexmimic-net:
+    driver: bridge
 
 volumes:
   pgdata:
+  mosquitto_data:
+  api_storage:
+  iot_data:
