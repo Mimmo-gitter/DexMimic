@@ -35,7 +35,7 @@ info:
     manages users.'
   contact:
     name: Dmytro Hontarenko (NURE, PZPI-24-2)
-  version: 0.3.0
+  version: 0.4.0
 paths:
   /health:
     get:
@@ -2003,6 +2003,58 @@ paths:
       responses:
         '204':
           description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/firmware/releases:
+    get:
+      tags:
+      - OTA Firmware Releases (Lab 4, Non-Control)
+      summary: List latest signed OTA firmware manifests for glove and hand targets
+        (BR-C-01)
+      operationId: list_firmware_releases_api_v1_firmware_releases_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/FirmwareReleaseManifest'
+                type: array
+                title: Response List Firmware Releases Api V1 Firmware Releases Get
+      security:
+      - HTTPBearer: []
+  /api/v1/firmware/releases/{target}/{version}/bundle:
+    get:
+      tags:
+      - OTA Firmware Releases (Lab 4, Non-Control)
+      summary: Download deterministic SHA-256 verified OTA firmware bundle (BR-C-01)
+      operationId: download_firmware_bundle_api_v1_firmware_releases__target___version__bundle_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: target
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Target
+      - name: version
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Version
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
         '422':
           description: Validation Error
           content:
@@ -4277,6 +4329,54 @@ components:
       required:
       - candidate_model_id
       title: EvaluationRunRequest
+    FirmwareReleaseManifest:
+      properties:
+        target:
+          type: string
+          enum:
+          - glove_esp32c3
+          - hand_esp32s3
+          title: Target
+        version:
+          type: string
+          title: Version
+          examples:
+          - 1.2.0
+        sha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+          title: Sha256
+        min_weights_schema:
+          type: string
+          title: Min Weights Schema
+          examples:
+          - dexmimic.weights.v1
+        changelog:
+          type: string
+          title: Changelog
+        size_bytes:
+          type: integer
+          exclusiveMinimum: 0.0
+          title: Size Bytes
+        released_at:
+          type: string
+          format: date-time
+          title: Released At
+        offline_control_boundary:
+          type: string
+          title: Offline Control Boundary
+          default: BR-C-01 (read-only OTA firmware metadata/bundle; no live servo
+            control)
+      type: object
+      required:
+      - target
+      - version
+      - sha256
+      - min_weights_schema
+      - changelog
+      - size_bytes
+      - released_at
+      title: FirmwareReleaseManifest
     GdprAnonymizeResponse:
       properties:
         user_id:

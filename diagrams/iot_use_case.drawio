@@ -1,0 +1,179 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" type="device">
+  <diagram id="dexmimic-iot-use-case" name="UML Use Case — DexMimic IoT Client">
+    <mxGraphModel dx="1560" dy="1040" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1560" pageHeight="1040" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- Title -->
+        <mxCell id="title" value="UML-діаграма прецедентів IoT-клієнта DexMimic (ESP32-C3, Edge ML та ESP32-S3)" style="text;html=1;align=center;verticalAlign=middle;fontStyle=1;fontSize=16;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="120" y="14" width="1320" height="32" as="geometry" />
+        </mxCell>
+
+        <!-- System Boundary -->
+        <mxCell id="sys_boundary" value="IoT-клієнт DexMimic — автономний контур (Seeed XIAO ESP32-C3 / Edge Runtime / Waveshare ESP32-S3)" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=center;fontStyle=1;fontSize=13.5;fillColor=#f8fafc;strokeColor=#334155;strokeWidth=2;spacingTop=10;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="255" y="58" width="945" height="948" as="geometry" />
+        </mxCell>
+
+        <!-- Left Actors -->
+        <mxCell id="act_op" value="Оператор&#10;рукавички" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fillColor=#dbeafe;strokeColor=#1e40af;strokeWidth=1.8;fontSize=12;fontStyle=1;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="82" y="210" width="52" height="92" as="geometry" />
+        </mxCell>
+        <mxCell id="act_mnt" value="Мейнтейнер&#10;(інженер)" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fillColor=#dbeafe;strokeColor=#1e40af;strokeWidth=1.8;fontSize=12;fontStyle=1;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="82" y="725" width="52" height="92" as="geometry" />
+        </mxCell>
+
+        <!-- Right Actors -->
+        <mxCell id="act_web" value="Web-консоль&#10;моніторингу (:3000)" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fillColor=#fef3c7;strokeColor=#92400e;strokeWidth=1.8;fontSize=11.5;fontStyle=1;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="1355" y="205" width="52" height="92" as="geometry" />
+        </mxCell>
+        <mxCell id="act_srv" value="Серверна частина&#10;HTTP / MQTT" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fillColor=#fce7f3;strokeColor=#9d174d;strokeWidth=1.8;fontSize=11.5;fontStyle=1;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="1355" y="545" width="52" height="92" as="geometry" />
+        </mxCell>
+
+        <!-- Use Cases: Left Column -->
+        <mxCell id="uc_adc" value="UC-IOT-01: Зчитування 6-DoF&#10;АЦП ADS1115 (50 Гц, 0x48/0x49)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#1e3a8a;strokeWidth=1.6;fontSize=11.2;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="300" y="108" width="335" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="uc_cal" value="UC-IOT-06: Захоплення калібрування&#10;Flat / Bent (MF-2, опір R_flex)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#1e3a8a;strokeWidth=1.6;fontSize=11.2;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="300" y="208" width="335" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="uc_infer" value="UC-IOT-03: Локальний офлайн-інференс&#10;(dexmimic.weights.v1, NumPy)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#f0fdf4;strokeColor=#166534;strokeWidth=1.6;fontSize=11.2;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="300" y="314" width="335" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="uc_safety" value="UC-IOT-05: Апаратний захист приводів&#10;(BR-C-01 / BR-A-01 SafetyLayer)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#fef2f2;strokeColor=#991b1b;strokeWidth=1.8;fontSize=11.2;fontStyle=1;fontColor=#7f1d1d;" vertex="1" parent="1">
+          <mxGeometry x="300" y="424" width="335" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="uc_rec" value="UC-IOT-08: Запис демонстрацій та&#10;буферизація SQLite (offline_spool.db)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#fffbeb;strokeColor=#92400e;strokeWidth=1.6;fontSize=11.2;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="300" y="542" width="335" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="uc_cfg" value="UC-IOT-07: Налаштування мережі та&#10;живлення Option A / B (NVS config.json)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#1e3a8a;strokeWidth=1.6;fontSize=11.2;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="300" y="660" width="335" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="uc_reboot" value="UC-IOT-11: Перезавантаження та скидання&#10;налаштувань (Reboot / Factory Reset)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#1e3a8a;strokeWidth=1.6;fontSize=11.2;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="300" y="778" width="335" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="uc_diag" value="UC-IOT-12: Діагностика HIL та ін’єкція&#10;тестових збоїв (обрив, КЗ, stall 80 мс)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#eff6ff;strokeColor=#1d4ed8;strokeWidth=1.6;fontSize=11.2;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="300" y="894" width="335" height="70" as="geometry" />
+        </mxCell>
+
+        <!-- Use Cases: Right Column -->
+        <mxCell id="uc_ema" value="UC-IOT-02: Фільтрація EMA (α = 0,22)&#10;та перевірка обриву / КЗ (3,15 / 0,20 В)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#f0fdf4;strokeColor=#15803d;strokeWidth=1.6;fontSize=11.2;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="815" y="108" width="340" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="uc_fb" value="UC-IOT-04: Резервний перехід на бейзлайн&#10;(BR-A-02, watchdog > 20 мс)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#fef9c3;strokeColor=#854d0e;strokeWidth=1.6;fontSize=11.2;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="815" y="314" width="340" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="uc_sync" value="UC-IOT-09: Асинхронна синхронізація&#10;(HTTP REST / MQTT QoS 1 + ваги)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#fdf2f8;strokeColor=#9d174d;strokeWidth=1.6;fontSize=11.2;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="815" y="542" width="340" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="uc_ota" value="UC-IOT-10: Оновлення прошивки OTA&#10;(перевірка X-Firmware-SHA256)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#fdf2f8;strokeColor=#9d174d;strokeWidth=1.6;fontSize=11.2;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="815" y="695" width="340" height="70" as="geometry" />
+        </mxCell>
+
+        <!-- Note BR-C-01 -->
+        <mxCell id="note_brc01" value="Межа безпеки BR-C-01:&#10;• Усе 6-DoF керування сервоприводами&#10;  працює ВИКЛЮЧНО офлайн (ESP32-C3 → S3).&#10;• Кут: [0°..80°], швидкість: ≤ 120°/с,&#10;  струм: контакт 500 мА / ліміт 800 мА.&#10;• Втрата зв’язку > 150 мс → безпечний HOLD.&#10;• Віддалені команди move_servo / set_angle&#10;  від HTTP/MQTT безумовно відхиляються!" style="shape=note;whiteSpace=wrap;html=1;size=18;fillColor=#fffbeb;strokeColor=#b45309;strokeWidth=1.6;fontSize=10.5;align=left;spacingLeft=10;spacingRight=10;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="1235" y="775" width="300" height="190" as="geometry" />
+        </mxCell>
+
+        <!-- Legend box -->
+        <mxCell id="legend" value="Умовні позначення:&#10;──  Асоціація актора&#10;- -▷ «include» (обов’язкове)&#10;- -▷ «extend» (умовне)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#94a3b8;strokeWidth=1;fontSize=10.2;align=left;spacingLeft=10;fontColor=#334155;" vertex="1" parent="1">
+          <mxGeometry x="25" y="905" width="205" height="90" as="geometry" />
+        </mxCell>
+
+        <!-- Associations: Operator -->
+        <mxCell id="e_op1" style="endArrow=none;html=1;strokeColor=#1e40af;strokeWidth=1.4;" edge="1" parent="1" source="act_op" target="uc_adc">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_op2" style="endArrow=none;html=1;strokeColor=#1e40af;strokeWidth=1.4;" edge="1" parent="1" source="act_op" target="uc_cal">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_op3" style="endArrow=none;html=1;strokeColor=#1e40af;strokeWidth=1.4;" edge="1" parent="1" source="act_op" target="uc_infer">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_op4" style="endArrow=none;html=1;strokeColor=#1e40af;strokeWidth=1.4;" edge="1" parent="1" source="act_op" target="uc_safety">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_op5" style="endArrow=none;html=1;strokeColor=#1e40af;strokeWidth=1.4;" edge="1" parent="1" source="act_op" target="uc_rec">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Associations: Maintainer -->
+        <mxCell id="e_m1" style="endArrow=none;html=1;strokeColor=#1e40af;strokeWidth=1.4;" edge="1" parent="1" source="act_mnt" target="uc_cfg">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_m2" style="endArrow=none;html=1;strokeColor=#1e40af;strokeWidth=1.4;" edge="1" parent="1" source="act_mnt" target="uc_reboot">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_m3" style="endArrow=none;html=1;strokeColor=#1e40af;strokeWidth=1.4;" edge="1" parent="1" source="act_mnt" target="uc_diag">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_m4" style="endArrow=none;html=1;strokeColor=#1e40af;strokeWidth=1.4;" edge="1" parent="1" source="act_mnt" target="uc_ota">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="225" y="775" />
+              <mxPoint x="225" y="878" />
+              <mxPoint x="768" y="878" />
+              <mxPoint x="768" y="730" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Associations: Web Console -->
+        <mxCell id="e_w1" value="WS /edge/*" style="endArrow=none;html=1;strokeColor=#92400e;strokeWidth=1.4;fontSize=9.8;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="act_web" target="uc_ema">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_w2" style="endArrow=none;html=1;strokeColor=#92400e;strokeWidth=1.4;" edge="1" parent="1" source="act_web" target="uc_fb">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_w3" style="endArrow=none;html=1;strokeColor=#92400e;strokeWidth=1.4;" edge="1" parent="1" source="act_web" target="uc_diag">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1220" y="290" />
+              <mxPoint x="1220" y="984" />
+              <mxPoint x="467" y="984" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Associations: Server HTTP/MQTT -->
+        <mxCell id="e_s1" value="REST / MQTT" style="endArrow=none;html=1;strokeColor=#9d174d;strokeWidth=1.4;fontSize=9.8;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="act_srv" target="uc_sync">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_s2" value="OTA bundle" style="endArrow=none;html=1;strokeColor=#9d174d;strokeWidth=1.4;fontSize=9.8;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="act_srv" target="uc_ota">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Include / Extend -->
+        <mxCell id="e_inc1" value="«include»" style="endArrow=open;endSize=9;dashed=1;html=1;strokeColor=#15803d;strokeWidth=1.5;fontSize=10.2;labelBackgroundColor=#f8fafc;fontColor=#15803d;" edge="1" parent="1" source="uc_adc" target="uc_ema">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_ext1" value="«extend» (latency &gt; 20 мс)" style="endArrow=open;endSize=9;dashed=1;html=1;strokeColor=#854d0e;strokeWidth=1.5;fontSize=10;labelBackgroundColor=#f8fafc;fontColor=#854d0e;" edge="1" parent="1" source="uc_fb" target="uc_infer">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_inc2" value="«include»" style="endArrow=open;endSize=9;dashed=1;html=1;strokeColor=#15803d;strokeWidth=1.5;fontSize=10.2;labelBackgroundColor=#f8fafc;fontColor=#15803d;" edge="1" parent="1" source="uc_infer" target="uc_safety">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_inc3" value="«include»" style="endArrow=open;endSize=9;dashed=1;html=1;strokeColor=#15803d;strokeWidth=1.5;fontSize=10.2;labelBackgroundColor=#f8fafc;fontColor=#15803d;" edge="1" parent="1" source="uc_rec" target="uc_sync">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_ext2" value="«extend» (перезапис)" style="endArrow=open;endSize=9;dashed=1;html=1;strokeColor=#9d174d;strokeWidth=1.4;fontSize=9.8;labelBackgroundColor=#f8fafc;fontColor=#9d174d;" edge="1" parent="1" source="uc_ota" target="uc_cfg">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Note link -->
+        <mxCell id="e_note" style="dashed=1;endArrow=none;html=1;strokeColor=#b45309;strokeWidth=1.4;" edge="1" parent="1" source="note_brc01" target="uc_safety">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1215" y="835" />
+              <mxPoint x="1215" y="485" />
+              <mxPoint x="705" y="485" />
+              <mxPoint x="705" y="465" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

@@ -186,3 +186,10 @@ backend/storage/
 *.key
 *.pem
 *.json.gz
+
+# DexMimic Labs 4-5 frontend deps, SQLite DBs, and IoT edge runtime data
+node_modules/
+*.db
+iot/edge_client/data/
+!web/src/lib/
+!web/src/lib/**

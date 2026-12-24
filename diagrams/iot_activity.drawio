@@ -1,0 +1,273 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" type="device">
+  <diagram id="dexmimic-iot-activity" name="UML Activity — DexMimic IoT 50Hz Pipeline &amp; Safety">
+    <mxGraphModel dx="1640" dy="1180" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1640" pageHeight="1180" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title" value="UML-діаграма діяльності IoT-конвеєра DexMimic (цикл 50 Гц, захист BR-C-01/BR-A-01, SQLite та OTA)" style="text;html=1;align=center;verticalAlign=middle;fontStyle=1;fontSize=15.5;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="140" y="14" width="1360" height="32" as="geometry" />
+        </mxCell>
+
+        <!-- 4 Swimlanes -->
+        <mxCell id="lane_glove" value="ESP32-C3 Рукавичка (50 Гц)" style="swimlane;horizontal=1;startSize=36;fillColor=#dbeafe;strokeColor=#1e40af;strokeWidth=1.6;fontStyle=1;fontSize=12;fontColor=#0f172a;rounded=0;" vertex="1" parent="1">
+          <mxGeometry x="25" y="56" width="370" height="1095" as="geometry" />
+        </mxCell>
+        <mxCell id="lane_edge" value="Edge ML Рантайм (NumPy / Watchdog)" style="swimlane;horizontal=1;startSize=36;fillColor=#dcfce7;strokeColor=#166534;strokeWidth=1.6;fontStyle=1;fontSize=12;fontColor=#0f172a;rounded=0;" vertex="1" parent="1">
+          <mxGeometry x="395" y="56" width="400" height="1095" as="geometry" />
+        </mxCell>
+        <mxCell id="lane_hand" value="ESP32-S3 Контролер руки (SafetyLayer)" style="swimlane;horizontal=1;startSize=36;fillColor=#fef3c7;strokeColor=#92400e;strokeWidth=1.6;fontStyle=1;fontSize=12;fontColor=#0f172a;rounded=0;" vertex="1" parent="1">
+          <mxGeometry x="795" y="56" width="415" height="1095" as="geometry" />
+        </mxCell>
+        <mxCell id="lane_sync" value="Синхронізація HTTP / MQTT та SQLite" style="swimlane;horizontal=1;startSize=36;fillColor=#fce7f3;strokeColor=#9d174d;strokeWidth=1.6;fontStyle=1;fontSize=12;fontColor=#0f172a;rounded=0;" vertex="1" parent="1">
+          <mxGeometry x="1210" y="56" width="405" height="1095" as="geometry" />
+        </mxCell>
+
+        <!-- Lane 1: ESP32-C3 Glove -->
+        <mxCell id="start_node" value="" style="ellipse;fillColor=#0f172a;strokeColor=#0f172a;" vertex="1" parent="lane_glove">
+          <mxGeometry x="171" y="54" width="28" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="g_adc" value="Таймер 50 Гц (Δt = 20 мс):&#10;зчитування 2× ADS1115 (0x48 / 0x49, 6-DoF)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#1e40af;strokeWidth=1.5;fontSize=10.8;" vertex="1" parent="lane_glove">
+          <mxGeometry x="35" y="106" width="300" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="g_ema" value="Закон Ома (V_AIN, R_flex) та&#10;фільтр EMA (α = 0,22), нормалізація [0..1]" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#eff6ff;strokeColor=#1e40af;strokeWidth=1.5;fontSize=10.8;" vertex="1" parent="lane_glove">
+          <mxGeometry x="35" y="192" width="300" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="d_fault" value="Обрив (≥3,15 В)&#10;або КЗ (≤0,20 В)?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fef9c3;strokeColor=#854d0e;strokeWidth=1.5;fontSize=10.5;" vertex="1" parent="lane_glove">
+          <mxGeometry x="75" y="282" width="220" height="82" as="geometry" />
+        </mxCell>
+        <mxCell id="g_fault" value="Фіксація sensor_open_circuit /&#10;sensor_short_fault (прапорець flags)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fee2e2;strokeColor=#991b1b;strokeWidth=1.5;fontSize=10.6;fontColor=#7f1d1d;" vertex="1" parent="lane_glove">
+          <mxGeometry x="35" y="405" width="300" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="g_tx" value="Упаковка GlovePacketV1 (24 Б, CRC-16)&#10;та передача ESP-NOW / BLE (2,4 ГГц)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dbeafe;strokeColor=#1e40af;strokeWidth=1.5;fontSize=10.8;" vertex="1" parent="lane_glove">
+          <mxGeometry x="35" y="505" width="300" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="g_pwr" value="Моніторинг живлення Option A/B&#10;(USB-C 5 В або 1S LiPo 650 мА·год, SC-4)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f1f5f9;strokeColor=#475569;strokeWidth=1.3;fontSize=10.3;" vertex="1" parent="lane_glove">
+          <mxGeometry x="35" y="618" width="300" height="56" as="geometry" />
+        </mxCell>
+
+        <!-- Lane 2: Edge ML Runtime -->
+        <mxCell id="e_verify" value="Верифікація SHA-256 артефакту&#10;dexmimic.weights.v1 (при завантаженні)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#166534;strokeWidth=1.5;fontSize=10.8;" vertex="1" parent="lane_edge">
+          <mxGeometry x="45" y="106" width="310" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="e_feat" value="Формування 12-ознакового вектора&#10;[u(t), u(t) − u(t−1)] (temporal_12f)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f0fdf4;strokeColor=#166534;strokeWidth=1.5;fontSize=10.8;" vertex="1" parent="lane_edge">
+          <mxGeometry x="45" y="210" width="310" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="e_infer" value="Офлайн-інференс моделі (NumPy):&#10;ridge_poly2_6dof або mlp_6x32x6" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcfce7;strokeColor=#166534;strokeWidth=1.5;fontSize=10.8;fontStyle=1;" vertex="1" parent="lane_edge">
+          <mxGeometry x="45" y="310" width="310" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="d_wd" value="Watchdog:&#10;t_infer &gt; 20 мс&#10;або збій моделі?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fef9c3;strokeColor=#854d0e;strokeWidth=1.5;fontSize=10.2;" vertex="1" parent="lane_edge">
+          <mxGeometry x="90" y="405" width="220" height="88" as="geometry" />
+        </mxCell>
+        <mxCell id="e_fb" value="BR-A-02 Fallback:&#10;NumericalBaselineTranslator (MF-3)&#10;+ лог події fallback_interval" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fef3c7;strokeColor=#b45309;strokeWidth=1.6;fontSize=10.6;fontColor=#78350f;" vertex="1" parent="lane_edge">
+          <mxGeometry x="45" y="535" width="310" height="66" as="geometry" />
+        </mxCell>
+        <mxCell id="e_tgt" value="Формування θ_target[1..6]&#10;+ позначка джерела (learned / fallback)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcfce7;strokeColor=#166534;strokeWidth=1.5;fontSize=10.8;" vertex="1" parent="lane_edge">
+          <mxGeometry x="45" y="655" width="310" height="58" as="geometry" />
+        </mxCell>
+
+        <!-- Lane 3: ESP32-S3 Hand Controller -->
+        <mxCell id="h_cmd_blk" value="[Асинхронний перехоплювач MQTT/HTTP]&#10;move_servo / set_angle → ВІДХИЛЕНО&#10;(BR-C-01 alert у топік .../alerts)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fee2e2;strokeColor=#991b1b;strokeWidth=1.6;dashed=1;fontSize=10.1;fontColor=#7f1d1d;" vertex="1" parent="lane_hand">
+          <mxGeometry x="45" y="106" width="325" height="64" as="geometry" />
+        </mxCell>
+        <mxCell id="d_link" value="Втрата зв’язку&#10;&gt; 150 мс (BR-A-01)?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fef9c3;strokeColor=#854d0e;strokeWidth=1.5;fontSize=10.4;" vertex="1" parent="lane_hand">
+          <mxGeometry x="92" y="218" width="230" height="84" as="geometry" />
+        </mxCell>
+        <mxCell id="h_hold" value="Безпечне утримання link_loss_hold&#10;+ подія wireless_drop (зупинка згинання)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fee2e2;strokeColor=#991b1b;strokeWidth=1.5;fontSize=10.5;fontColor=#7f1d1d;" vertex="1" parent="lane_hand">
+          <mxGeometry x="45" y="340" width="325" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="h_brc" value="BR-C-01 SafetyLayer (незмінні межі):&#10;• кут ∈ [0°, 80°] (angle_clamped)&#10;• швидкість ≤ 120°/с • струм ≤ 800 мА" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fffbeb;strokeColor=#b45309;strokeWidth=1.8;fontSize=10.6;fontStyle=1;fontColor=#78350f;" vertex="1" parent="lane_hand">
+          <mxGeometry x="45" y="440" width="325" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="d_curr" value="I_servo ≥ 500 мА&#10;(контакт, BR-A-01)?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fef9c3;strokeColor=#854d0e;strokeWidth=1.5;fontSize=10.4;" vertex="1" parent="lane_hand">
+          <mxGeometry x="92" y="550" width="230" height="84" as="geometry" />
+        </mxCell>
+        <mxCell id="h_halt" value="contact_halt: миттєва зупинка згинання,&#10;утримання позиції + запис події" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fee2e2;strokeColor=#991b1b;strokeWidth=1.5;fontSize=10.5;fontColor=#7f1d1d;" vertex="1" parent="lane_hand">
+          <mxGeometry x="45" y="672" width="325" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="h_exec" value="Привід 6× Feetech STS3215 (UART)&#10;та зворотний зв’язок θ_hand, I_servo, load%" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcfce7;strokeColor=#166534;strokeWidth=1.6;fontSize=10.8;" vertex="1" parent="lane_hand">
+          <mxGeometry x="45" y="768" width="325" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- Lane 4: Sync HTTP/MQTT & SQLite -->
+        <mxCell id="s_frame" value="Збірка кадру BR-F-01 та обчислення&#10;E_replay(t) = |θ_target − θ_hand| (BR-COMP-01)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9d174d;strokeWidth=1.5;fontSize=10.6;" vertex="1" parent="lane_sync">
+          <mxGeometry x="38" y="106" width="330" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="s_spool" value="Запис у локальний буфер SQLite&#10;(offline_spool.db, режим WAL, FIFO)" style="shape=cylinder3;whiteSpace=wrap;html=1;size=14;fillColor=#fef3c7;strokeColor=#92400e;strokeWidth=1.6;fontSize=10.5;" vertex="1" parent="lane_sync">
+          <mxGeometry x="68" y="210" width="270" height="82" as="geometry" />
+        </mxCell>
+        <mxCell id="d_net" value="API / MQTT&#10;доступний?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fef9c3;strokeColor=#854d0e;strokeWidth=1.5;fontSize=10.5;" vertex="1" parent="lane_sync">
+          <mxGeometry x="98" y="335" width="210" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="s_queue" value="Збереження в черзі offline_spool.db&#10;(retry_count++, 0 втрат при розриві)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fffbeb;strokeColor=#b45309;strokeWidth=1.5;fontSize=10.5;" vertex="1" parent="lane_sync">
+          <mxGeometry x="38" y="455" width="330" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="s_upload" value="Асинхронний Flush та Live-стрім:&#10;• POST /api/v1/sessions/{id}/telemetry&#10;• MQTT PUB dexmimic/telemetry/live (10 Гц)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fce7f3;strokeColor=#9d174d;strokeWidth=1.5;fontSize=10.4;" vertex="1" parent="lane_sync">
+          <mxGeometry x="38" y="555" width="330" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="s_ota_chk" value="Періодичний OTA-запит:&#10;GET /api/v1/firmware/releases" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fdf2f8;strokeColor=#9d174d;strokeWidth=1.5;fontSize=10.6;" vertex="1" parent="lane_sync">
+          <mxGeometry x="38" y="672" width="330" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="s_ota_app" value="Завантаження bundle + перевірка&#10;X-Firmware-SHA256 → оновлення версії" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcfce7;strokeColor=#166534;strokeWidth=1.5;fontSize=10.6;" vertex="1" parent="lane_sync">
+          <mxGeometry x="38" y="768" width="330" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="end_node" value="" style="ellipse;shape=doubleEllipse;fillColor=#0f172a;strokeColor=#0f172a;" vertex="1" parent="lane_sync">
+          <mxGeometry x="186" y="878" width="34" height="34" as="geometry" />
+        </mxCell>
+
+        <!-- Bottom note -->
+        <mxCell id="foot_note" value="Цикл 50 Гц (період 20 мс) виконується безперервно: помилки мережі, OTA або бекенду НЕ блокують локальний контур керування ESP32-C3 → Edge → ESP32-S3 (BR-C-01)." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8fafc;strokeColor=#475569;strokeWidth=1.2;fontSize=11;fontStyle=1;fontColor=#1e293b;" vertex="1" parent="1">
+          <mxGeometry x="55" y="1028" width="1530" height="44" as="geometry" />
+        </mxCell>
+
+        <!-- Edges -->
+        <mxCell id="ed1" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;strokeColor=#1e40af;strokeWidth=1.5;" edge="1" parent="1" source="start_node" target="g_adc">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ed2" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;strokeColor=#1e40af;strokeWidth=1.5;" edge="1" parent="1" source="g_adc" target="g_ema">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ed3" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;strokeColor=#1e40af;strokeWidth=1.5;" edge="1" parent="1" source="g_ema" target="d_fault">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ed4" value="Так" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;strokeColor=#991b1b;strokeWidth=1.5;fontSize=10;fontColor=#991b1b;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="d_fault" target="g_fault">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ed5" value="Ні (OK)" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;strokeColor=#166534;strokeWidth=1.5;fontSize=10;fontColor=#166534;labelBackgroundColor=#ffffff;exitX=0;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="d_fault" target="g_tx">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="46" y="379" />
+              <mxPoint x="46" y="590" />
+            </Array>
+            <mxPoint x="20" y="0" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ed6" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;strokeColor=#991b1b;strokeWidth=1.4;" edge="1" parent="1" source="g_fault" target="g_tx">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ed7" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;dashed=1;strokeColor=#475569;strokeWidth=1.3;" edge="1" parent="1" source="g_tx" target="g_pwr">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Glove -> Edge -->
+        <mxCell id="ed8" value="GlovePacketV1" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;strokeColor=#1e40af;strokeWidth=1.6;fontSize=9.5;labelBackgroundColor=#ffffff;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="g_tx" target="e_feat">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="415" y="590" />
+              <mxPoint x="415" y="294" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Edge internal -->
+        <mxCell id="ed9" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;strokeColor=#166534;strokeWidth=1.5;" edge="1" parent="1" source="e_verify" target="e_feat">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ed10" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;strokeColor=#166534;strokeWidth=1.5;" edge="1" parent="1" source="e_feat" target="e_infer">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ed11" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;strokeColor=#166534;strokeWidth=1.5;" edge="1" parent="1" source="e_infer" target="d_wd">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ed12" value="Так (&gt;20 мс)" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;strokeColor=#b45309;strokeWidth=1.5;fontSize=9.8;fontColor=#b45309;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="d_wd" target="e_fb">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ed13" value="Ні (OK)" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;strokeColor=#166534;strokeWidth=1.5;fontSize=9.8;fontColor=#166534;labelBackgroundColor=#ffffff;exitX=1;exitY=0.5;entryX=1;entryY=0.5;" edge="1" parent="1" source="d_wd" target="e_tgt">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="772" y="505" />
+              <mxPoint x="772" y="740" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ed14" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;strokeColor=#b45309;strokeWidth=1.5;" edge="1" parent="1" source="e_fb" target="e_tgt">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Edge -> Hand -->
+        <mxCell id="ed15" value="θ_target" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;strokeColor=#166534;strokeWidth=1.6;fontSize=9.8;labelBackgroundColor=#ffffff;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="e_tgt" target="d_link">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="815" y="740" />
+              <mxPoint x="815" y="316" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Hand internal -->
+        <mxCell id="ed16" value="Так" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;strokeColor=#991b1b;strokeWidth=1.5;fontSize=9.8;fontColor=#991b1b;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="d_link" target="h_hold">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ed17" value="Ні" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;strokeColor=#166534;strokeWidth=1.5;fontSize=9.8;fontColor=#166534;labelBackgroundColor=#ffffff;exitX=1;exitY=0.5;entryX=1;entryY=0.5;" edge="1" parent="1" source="d_link" target="h_brc">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1186" y="316" />
+              <mxPoint x="1186" y="532" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ed18" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;strokeColor=#b45309;strokeWidth=1.5;" edge="1" parent="1" source="h_brc" target="d_curr">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ed19" value="Так" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;strokeColor=#991b1b;strokeWidth=1.5;fontSize=9.8;fontColor=#991b1b;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="d_curr" target="h_halt">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ed20" value="Ні" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;strokeColor=#166534;strokeWidth=1.5;fontSize=9.8;fontColor=#166534;labelBackgroundColor=#ffffff;exitX=1;exitY=0.5;entryX=1;entryY=0.5;" edge="1" parent="1" source="d_curr" target="h_exec">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1186" y="648" />
+              <mxPoint x="1186" y="854" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Hand -> Sync -->
+        <mxCell id="ed21" value="телеметрія" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;strokeColor=#9d174d;strokeWidth=1.5;fontSize=9.6;labelBackgroundColor=#ffffff;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="h_exec" target="s_frame">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1225" y="854" />
+              <mxPoint x="1225" y="191" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Sync internal -->
+        <mxCell id="ed22" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;strokeColor=#9d174d;strokeWidth=1.5;" edge="1" parent="1" source="s_frame" target="s_spool">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ed23" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;strokeColor=#9d174d;strokeWidth=1.5;" edge="1" parent="1" source="s_spool" target="d_net">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ed24" value="Ні" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;strokeColor=#b45309;strokeWidth=1.5;fontSize=9.8;fontColor=#b45309;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="d_net" target="s_queue">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ed25" value="Так" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;strokeColor=#166534;strokeWidth=1.5;fontSize=9.8;fontColor=#166534;labelBackgroundColor=#ffffff;exitX=1;exitY=0.5;entryX=1;entryY=0.5;" edge="1" parent="1" source="d_net" target="s_upload">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1596" y="431" />
+              <mxPoint x="1596" y="647" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ed26" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;strokeColor=#9d174d;strokeWidth=1.4;" edge="1" parent="1" source="s_upload" target="s_ota_chk">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ed27" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;strokeColor=#166534;strokeWidth=1.5;" edge="1" parent="1" source="s_ota_chk" target="s_ota_app">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ed28" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;strokeColor=#0f172a;strokeWidth=1.5;" edge="1" parent="1" source="s_ota_app" target="end_node">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ed29" value="повтор" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;dashed=1;strokeColor=#b45309;strokeWidth=1.3;fontSize=9.5;labelBackgroundColor=#ffffff;exitX=0;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="s_queue" target="s_spool">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1235" y="539" />
+              <mxPoint x="1235" y="307" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

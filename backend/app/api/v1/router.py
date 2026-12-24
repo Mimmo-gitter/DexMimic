@@ -6,6 +6,7 @@ from app.api.v1 import (
     auth,
     calibrations,
     evaluations,
+    firmware,
     gdpr,
     hardware,
     i18n,
@@ -22,6 +23,7 @@ api_router.include_router(calibrations.router)
 api_router.include_router(sessions.router)
 api_router.include_router(models.router)
 api_router.include_router(evaluations.router)
+api_router.include_router(firmware.router)
 api_router.include_router(analytics.router)
 api_router.include_router(i18n.router)
 api_router.include_router(admin.router)

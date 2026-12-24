@@ -38,6 +38,7 @@ def isolate_runtime_storage(tmp_path_factory: pytest.TempPathFactory) -> None:
     """Redirect model artifacts, backups, and PKI certs to isolated temp storage during tests."""
     root = tmp_path_factory.mktemp("dexmimic_storage")
     settings.model_artifacts_dir = str(root / "models")
+    settings.ota_firmware_dir = str(root / "firmware")
     settings.backups_dir = str(root / "backups")
     settings.certificates_dir = str(root / "certs")
 

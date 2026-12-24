@@ -26,7 +26,10 @@ from app.models import (
     TranslationModel,
     User,
 )
+from app.schemas.model_registry import EvaluationRunRequest, ModelTrainRequest, ModelUpdate
 from app.services.certificate_service import CertificateService
+from app.services.ml.trainer import resolve_artifact_path
+from app.services.model_service import ModelService
 
 ROLE_SEEDS = [
     (
@@ -606,6 +609,99 @@ async def seed_database() -> None:
                 device_code="GLOVE-XIAO-01",
                 actor_id=user_map["maintainer"].id,
             )
+
+        # 11. Train, evaluate, and promote real v0.5-ridge-prod model if missing or artifact absent
+        prod_tag = "v0.5-ridge-prod"
+        prod_model = (
+            await db.execute(
+                select(TranslationModel).where(TranslationModel.version_tag == prod_tag)
+            )
+        ).scalar_one_or_none()
+        artifact_missing = (
+            prod_model is None
+            or not prod_model.artifact_uri
+            or not resolve_artifact_path(prod_model.artifact_uri).is_file()
+        )
+        if artifact_missing:
+            model_svc = ModelService(db)
+            if prod_model is None:
+                train_resp = await model_svc.trigger_training(
+                    ModelTrainRequest(
+                        version_tag=prod_tag,
+                        architecture="ridge_poly2_6dof",
+                        description=(
+                            "Production Ridge Poly-2 6-DoF temporal model trained on seeded "
+                            "demonstration sessions (dexmimic.weights.v1)."
+                        ),
+                    ),
+                    created_by=user_map["researcher"].id,
+                )
+                prod_model = await model_svc.model_repo.get_by_id(train_resp.model.id)
+                assert prod_model is not None
+                print(
+                    f"[seed_db] Trained {prod_tag}: "
+                    f"sessions={train_resp.training_sessions_used}, "
+                    f"frames={train_resp.train_frame_count}, "
+                    f"train_mae={train_resp.train_mae_deg}, "
+                    f"train_rmse={train_resp.train_rmse_deg}, "
+                    f"train_r2={train_resp.train_r2}, "
+                    f"best_lambda={train_resp.best_lambda}, "
+                    f"cv_mae={train_resp.cv_mae_deg}, "
+                    f"latency_ms={train_resp.inference_latency_ms}"
+                )
+            else:
+                train_ids = await model_svc.session_repo.list_valid_training_session_ids()
+                artifact = await model_svc.trainer.train_candidate(
+                    version_tag=prod_tag,
+                    train_session_ids=train_ids,
+                    architecture="ridge_poly2_6dof",
+                )
+                prod_model.artifact_format = artifact.artifact_format
+                prod_model.artifact_uri = artifact.artifact_uri
+                prod_model.artifact_sha256 = artifact.artifact_sha256
+                prod_model.training_session_count = len(train_ids)
+                prod_model.description = (
+                    f"Re-trained {prod_tag} via {artifact.adapter_name} on {len(train_ids)} "
+                    f"valid sessions ({artifact.train_frame_count} frames, "
+                    f"train MAE={artifact.train_mae_deg} deg, lambda={artifact.best_lambda})."
+                )
+                await db.flush()
+                print(
+                    f"[seed_db] Re-trained missing artifact for {prod_tag}: "
+                    f"sessions={len(train_ids)}, frames={artifact.train_frame_count}, "
+                    f"train_mae={artifact.train_mae_deg}, sha256={artifact.artifact_sha256}"
+                )
+
+            eval_resp = await model_svc.run_automated_evaluation(
+                EvaluationRunRequest(
+                    candidate_model_id=prod_model.id,
+                    baseline_model_id=model_map["baseline-v1.0"].id,
+                    notes=f"Seeded automated BR-I-02 evaluation for {prod_tag} vs baseline-v1.0.",
+                ),
+                evaluated_by=user_map["researcher"].id,
+            )
+            ev = eval_resp.evaluation
+            print(
+                f"[seed_db] Evaluated {prod_tag}: "
+                f"held_out_sessions={ev.held_out_session_count}, "
+                f"held_out_frames={eval_resp.held_out_frame_count}, "
+                f"cand_mae={ev.candidate_mean_error_deg}, "
+                f"base_mae={ev.baseline_mean_error_deg}, "
+                f"improvement={eval_resp.improvement_deg}, "
+                f"t_stat={eval_resp.paired_t_stat}, "
+                f"passed_gate={ev.passed_gate}"
+            )
+            if ev.passed_gate:
+                promoted = await model_svc.update_model(
+                    prod_model,
+                    ModelUpdate(status="released", is_active=True),
+                    actor_id=user_map["researcher"].id,
+                )
+                print(
+                    f"[seed_db] Promoted {promoted.version_tag} "
+                    f"(status={promoted.status}, is_active={promoted.is_active}, "
+                    f"sha256={promoted.artifact_sha256})"
+                )
 
         await db.commit()
     print("[seed_db] DexMimic database seeded successfully (idempotent).")

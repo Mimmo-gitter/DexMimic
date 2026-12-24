@@ -1,0 +1,837 @@
+МІНІСТЕРСТВО ОСВІТИ І НАУКИ УКРАЇНИ
+ХАРКІВСЬКИЙ НАЦІОНАЛЬНИЙ УНІВЕРСИТЕТ РАДІОЕЛЕКТРОНІКИ
+Факультет комп’ютерних наук
+Кафедра програмної інженерії
+
+ЗВІТ
+з лабораторної роботи № 4
+з дисципліни: «Аналіз та рефакторінг коду»
+на тему: «Створення IoT клієнта»
+
+Виконав: ст. гр. ПЗПІ-24-2 Гонтаренко Дмитро Олексійович
+Перевірив: доцент кафедри ПІ Лещинський В.О.
+Харків 2026
+
+========================================================================
+1 МЕТА РОБОТИ ТА ЗАВДАННЯ
+========================================================================
+Метою лабораторної роботи є розроблення, програмна реалізація та верифікація автономного IoT-клієнта телеуправління DexMimic, який забезпечує зчитування шестиканальної (6-DoF) сенсорної телеметрії рукавички, локальний офлайн-інференс моделей перетворення поз, детермінований апаратний захист приводів, енергонезалежну буферизацію сеансів, двосторонню взаємодію з серверною частиною через HTTP/REST і MQTT та безпечне оновлення вбудованого програмного забезпечення (OTA).
+Роботу виконано у повній відповідності до вимог Vision & Scope v1.1 системи DexMimic, зокрема функціональних можливостей MF-1 (реєстрація та телеметрія сенсорних вузлів), MF-3 (детермінований базовий транслятор поз), MF-4 (автономний локальний інференс), MF-5 (синхронізація та керування конфігурацією), MF-7 (OTA-оновлення та аудит стану), критерію автономності SC-4 (10–15 год безперервної роботи від LiPo 500–800 мА·год) та бізнес-правил BR-C-01 (офлайн-межа керування), BR-A-01 (захисна зупинка при контакті або втраті зв’язку), BR-A-02 (watchdog затримки інференсу 20 мс) і BR-COMP-01 (похибка відтворення траєкторії).
+В архітектурі рішення реалізовано два узгоджені за протоколом та електричними константами компоненти без створення окремого Android-застосунку (налаштування, калібрування й діагностика виконуються через вебконсоль, локальний HTTP/WebSocket-шлюз і MQTT, тоді як контракт BLE GATT закладено у прошивці для подальшого розширення):
+  — запускаємий HIL-клієнт (Hardware-in-the-Loop) на Python 3.12 в каталозі iot/edge_client/ із брокером Eclipse Mosquitto, локальним шлюзом FastAPI/WebSocket на порту 8090, SQLite-буфером у режимі WAL, чистим NumPy-рантаймом моделей та повним набором автоматизованих модульних і наскрізних (E2E) тестів;
+  — вбудована прошивка C++17 для PlatformIO в каталозі iot/firmware/ для двох мікроконтролерів: сенсорної рукавички Seeed Studio XIAO ESP32C3 (glove_esp32c3/) та контролера робототехнічної руки Waveshare ESP32-S3 16MB (hand_esp32s3/) зі спільним заголовком протоколу common/dexmimic_protocol.h.
+Основні завдання лабораторної роботи:
+  — спроєктувати модульну архітектуру IoT-клієнта та побудувати UML-діаграми прецедентів і діяльності з відображенням межі безпеки BR-C-01;
+  — реалізувати математичну модель аналогового фронтенду (подвійний АЦП ADS1115 0x48/0x49, дільники 22 кОм, фільтр 100 нФ X7R, закон Ома, детекція обриву й короткого замикання) та бінарний протокол кадрів GlovePacketV1 (24 Б, little-endian, CRC-16/CCITT-FALSE);
+  — реалізувати офлайн-рантайм моделей формату dexmimic.weights.v1 (ridge_poly2 та mlp) із перевіркою SHA-256 та watchdog-таймером 20 мс (BR-A-02);
+  — реалізувати незмінний шар безпеки SafetyLayer для 6 сервоприводів Feetech STS3215 (BR-C-01: [0°; 80°], 120°/с, 800 мА, блокування віддалених команд; BR-A-01: контакт 500 мА, втрата зв’язку 150 мс);
+  — реалізувати клієнти MQTT, HTTP/REST, OTA-оновлення, менеджер конфігурації (аналог NVS) із перезавантаженням і скиданням до заводських налаштувань та енергонезалежну чергу SQLite;
+  — провести статичний аналіз (ruff), модульне тестування (pytest) і наскрізну інтеграційну перевірку 5-сервісного стенда DexMimic з аналізом графічних і табличних метрик.
+
+========================================================================
+2 АРХІТЕКТУРА IOT КЛІЄНТА ТА UML-МОДЕЛІ
+========================================================================
+
+--- 2.1 Модульна архітектура IoT-клієнта та апаратна відповідність ---
+Архітектура IoT-клієнта розділена на автономний контур реального часу (частота 50 Гц, період 20 мс) та асинхронний мережевий контур телеметрії й синхронізації. Такий поділ гарантує дотримання правила BR-C-01: недоступність Wi-Fi, API або MQTT жодним чином не блокує передачу даних від рукавички до контролера руки та не впливає на роботу сервоприводів.
+До складу автономного контуру та підсистеми синхронізації входять такі модулі:
+  — GloveNode (glove_node.py / glove_esp32c3/) — опитування двох 16-бітних АЦП ADS1115 на шині I2C (400 кГц Fast-Mode, адреси 0x48 і 0x49, підсилення GAIN_ONE ±4,096 В, швидкість 860 SPS), фільтрація EMA (α = 0,22), діагностика датчиків і пакування кадрів;
+  — EdgeModelRuntime (model_runtime.py / edge_inference.cpp) — локальне виконання артефактів dexmimic.weights.v1 з перевіркою цілісності SHA-256 і резервним переходом на детермінований NumericalBaselineTranslator (MF-3) у разі перевищення 20 мс;
+  — HandController та SafetyLayer (hand_controller.py / safety_layer.cpp) — модель 6 сервоприводів Feetech STS3215 (напівдуплексний UART 1 Мбіт/с) із незмінними апаратно-програмними межами BR-C-01 та BR-A-01;
+  — OfflineBuffer (offline_buffer.py) — довготривалий буфер SQLite (offline_spool.db, режим WAL, FIFO-вивантаження) для збереження демонстрацій без втрат при розривах мережі;
+  — EdgeMqttClient, HttpSyncClient, OtaManager та локальний шлюз FastAPI/WebSocket (:8090) — трансляція телеметрії, приймання некерованих службових команд, завантаження моделей і OTA-пакетів з перевіркою X-Firmware-SHA256;
+  — ConfigManager (config_manager.py / config_nvs.cpp) — атомарне збереження параметрів мережі, режиму живлення (Option A/B) та версій прошивки з підтримкою reboot і factory_reset.
+Усі шість резистивних датчиків згину Spectra Symbol (діапазон 25–75 кОм) підключено за схемою низькобічного дільника напруги з верхнім підтягуючим резистором R_pullup = 22 кОм (1 %) до шини живлення V_DD = 3,300 В та шунтуючим керамічним конденсатором 100 нФ X7R для придушення високочастотних завад (постійна часу RC становить приблизно 1,17–1,70 мс у робочому діапазоні опору, що не спотворює рухи кисті на 50 Гц). Розподіл каналів наведено у таблиці 2.1.
+
+Таблиця 2.1 — Розподіл каналів 6-DoF рукавички GLOVE-XIAO-01 між АЦП ADS1115
+Канал | Код каналу | Суглоб / вісь | Мікросхема | I2C-адреса | Вхід
+------------------------------------------------------------------------
+1 | thumb_opposition | CMC (відведення вел. пальця) | U1 (ADDR→GND) | 0x48 | A0
+2 | thumb_curl | MCP + IP (згин вел. пальця) | U1 (ADDR→GND) | 0x48 | A1
+3 | index_curl | MCP + PIP (вказівний) | U1 (ADDR→GND) | 0x48 | A2
+4 | middle_curl | MCP + PIP (середній) | U2 (ADDR→3V3) | 0x49 | A0
+5 | ring_curl | MCP + PIP (підмізинний) | U2 (ADDR→3V3) | 0x49 | A1
+6 | pinky_curl | MCP + PIP (мізинець) | U2 (ADDR→3V3) | 0x49 | A2
+7–8 | spare_adc{1,2}_a3 | Резерв (опорний GND) | U1 / U2 | 0x48 / 0x49 | A3
+
+
+--- 2.2 Електричні формули перетворення та бінарний протокол GlovePacketV1 ---
+Для повної чисельної узгодженості між серверною частиною (backend/app/core/electrical.py), HIL-клієнтом (electrical.py) і прошивкою (dexmimic_protocol.h) використано єдиний набір співвідношень. Перетворення знакового 16-бітного коду АЦП ADS1115 у напругу вузла дільника V_AIN виконується за формулою (2.1):
+    V_AIN = adc_raw · (V_FS / N_FS)    (2.1)
+де
+  V_AIN — напруга на аналоговому вході ADS1115, В;
+  adc_raw — сирий знаковий код АЦП (обмежений знизу нулем для бездротового кадру);
+  V_FS = 4,096 В — повна шкала підсилювача GAIN_ONE (±4,096 В);
+  N_FS = 32768 — позитивна розрядність шкали (ціна 1 LSB дорівнює 0,125 мВ).
+Відновлення фізичного опору тензорезистивного датчика згину за законом Ома для низькобічного дільника напруги (за відсутності аварійних рівнів V_AIN ≥ 3,150 В — обрив кола open_circuit — та V_AIN ≤ 0,200 В — коротке замикання short_fault) здійснюється за формулою (2.2):
+    R_flex = R_pullup · V_AIN / (V_DD − V_AIN)    (2.2)
+де
+  R_flex — опір датчика згину Spectra Symbol, Ом;
+  R_pullup = 22000 Ом — прецизійний (1 %) підтягуючий резистор;
+  V_DD = 3,300 В — стабілізована напруга живлення сенсорного мосту.
+Миттєва похибка відтворення положення кисті відносно цільової команди (правило BR-COMP-01) визначається за формулою (2.3):
+    E_replay(t) = |θ_target(t) − θ_hand(t)|    (2.3)
+де
+  E_replay(t) — модуль кутової похибки відтворення на момент t, град;
+  θ_target(t) — цільовий кут після проходження SafetyLayer, град;
+  θ_hand(t) — фактичний кут сервоприводу Feetech STS3215, град.
+Передача кадрів між рукавичкою ESP32-C3 та контролером руки ESP32-S3 (а також у нотифікаціях BLE GATT) здійснюється у компактному упакованому бінарному форматі GlovePacketV1 розміром рівно 24 байти (порядок байтів little-endian, перевіряється на етапі компіляції через static_assert у C++17). Структуру кадру подано у таблиці 2.2.
+
+Таблиця 2.2 — Структура бінарного кадру GlovePacketV1 (24 Б, little-endian, 50 Гц)
+Зсув, Б | Поле | Тип C / Python | Призначення та діапазон значень
+------------------------------------------------------------------------
+0..1 | magic | uint16_t / H | Фіксований маркер 0x4D44 (ASCII «DM» у LE: 0x44 0x4D)
+2..3 | seq | uint16_t / H | Циклічний порядковий номер кадру (контроль втрат)
+4..7 | timestamp_us | uint32_t / I | Мітка часу вибірки від micros(), мкс
+8..19 | adc_raw[6] | uint16_t[6] / 6H | Сирі коди 6 каналів ADS1115 (канали 1..6)
+20 | fault_mask | uint8_t / B | Біти 0..5: канал; біт 6 (0x40): обрив; біт 7 (0x80): КЗ
+21 | battery_pct | uint8_t / B | 0..100 % (Option B LiPo) або 255 (Option A USB-C)
+22..23 | crc16 | uint16_t / H | CRC-16/CCITT-FALSE (poly=0x1021, init=0xFFFF) по 0..21
+
+
+--- 2.3 UML-діаграма прецедентів та UML-діаграма діяльності ---
+На рисунку 2.1 подано UML-діаграму прецедентів IoT-клієнта DexMimic, яка описує дванадцять сценаріїв взаємодії (UC-IOT-01…UC-IOT-12) чотирьох акторів: оператора рукавички, мейнтейнера (інженера), вебконсолі моніторингу (:3000) та серверної частини HTTP/MQTT. Обов’язкові зв’язки «include» підкреслюють, що кожне зчитування 6-DoF телеметрії супроводжується EMA-фільтрацією та контролем обриву/КЗ, кожний цикл локального інференсу обов’язково проходить через SafetyLayer (BR-C-01/BR-A-01), а запис демонстрації інтегровано з асинхронною синхронізацією. Умовні зв’язки «extend» відображають резервний перехід на бейзлайн при затримці понад 20 мс (BR-A-02) та перезапис параметрів під час OTA-оновлення.
+
+[Рисунок 2.1 — UML-діаграма прецедентів IoT-клієнта DexMimic (ESP32-C3, Edge ML та ESP32-S3) — файл: iot_use_case.png]
+
+На рисунку 2.2 наведено UML-діаграму діяльності, розділену на чотири доріжки: ESP32-C3 Рукавичка (50 Гц), Edge ML Рантайм (NumPy/Watchdog), ESP32-S3 Контролер руки (SafetyLayer) та Синхронізація HTTP/MQTT і SQLite. Із діаграми чітко видно жорстку ізоляцію локального контуру 50 Гц від мережевих операцій: навіть за недоступності API/MQTT сеанси накопичуються у локальній черзі offline_spool.db (WAL, FIFO), а будь-які спроби віддаленого керування сервоприводами (move_servo/set_angle) перехоплюються й безумовно відхиляються з публікацією тривоги у топік .../alerts.
+
+[Рисунок 2.2 — UML-діаграма діяльності IoT-конвеєра DexMimic (цикл 50 Гц, захист BR-C-01/BR-A-01, SQLite та OTA) — файл: iot_activity.png]
+
+
+========================================================================
+3 ПРОГРАМНА РЕАЛІЗАЦІЯ БІЗНЕС-ЛОГІКИ, ПРОТОКОЛІВ ТА НАЛАШТУВАНЬ
+========================================================================
+
+--- 3.1 Сенсорний вузол рукавички та модель енергоспоживання (SC-4) ---
+Модуль electrical.py реалізує двостороннє перетворення між кодом ADS1115, напругою V_AIN та опором R_flex (функції adc_raw_to_volts, volts_to_adc_raw, volts_to_flex_resistance_ohms, flex_resistance_to_volts) та розрахунок E_replay(t). Модуль glove_node.py моделює шість анатомічно зв’язаних каналів з чотирма профілями жестів (idle, power_grasp, precision_pinch, tripod_grip), пер-канальною фільтрацією EMA (при аварії каналу утримується попереднє валідне значення EMA, а в полі fault_mask встановлюються прапори каналу та біт 0x40/0x80), ін’єкцією збоїв і бездротових втрат.
+Для перевірки критерію автономності SC-4 (10–15 год безперервної трансляції у режимі Option B від 1S LiPo 500–800 мА·год) реалізовано дві моделі струму: розрахункову HIL-модель у glove_node.py (з коефіцієнтом корисної ємності η = 0,92, TX-імпульсом 175 мА протягом 3 мс, активним I2C 42 мА / 4 мс і сном 20 мА / 13 мс) та теоретичну модель прошивки у power_manager.cpp (80 МГц, TX +11 дБм — 130 мА, light-sleep 18 мА, вікно активності 3500 мкс, η = 0,85 до відсічки LDO 3,3 В). Порівняння обох моделей подано у таблиці 3.1.
+
+Таблиця 3.1 — Енергетичний бюджет Option B 1S LiPo (період 20 мс, 50 Гц) vs SC-4
+Ємність,
+мА·год | Корисна
+(η=0,92),
+мА·год | Струм
+HIL,
+мА | Час
+HIL,
+год | SC-4
+(HIL) | Струм
+C++,
+мА | Час
+C++,
+год
+------------------------------------------------------------------------
+500 | 460.0 | 49.00 | 9.39 | Ні (<10 год) | 38.08 | 11.16
+650 | 598.0 | 49.00 | 12.20 | Так | 38.08 | 14.51
+800 | 736.0 | 49.00 | 15.02 | Так | 38.08 | 17.86
+
+Слід відзначити важливий інженерний результат із реальних розрахунків: у більш консервативній HIL-моделі (сумарний струм 49,00 мА, з яких 26,25 мА — радіо-сплеск TX, 13,00 мА — сон MCU, 8,40 мА — активний I2C, 0,30 мА — два ADS1115, 0,30 мА — шість дільників 22к+45к, 0,75 мА — втрати регулятора) акумулятор 500 мА·год дає 9,39 год (нижче цільової межі 10 год), оптимальний елемент 650 мА·год забезпечує 12,20 год (у центрі коридору 10–15 год), а 800 мА·год дає 15,02 год (прапорець sc4_compliant=True, але на 0,02 год вище формальної межі 15,00 год). Водночас режим прошивки зі зниженою частотою 80 МГц та потужністю передавача +11 дБм зменшує середній струм до 38,08 мА, що дозволяє досягти 11,16 год навіть на елементі 500 мА·год.
+
+--- 3.2 Офлайн-рантайм ML-інференсу та контролер руки (BR-A-02, BR-C-01, BR-A-01) ---
+Модуль model_runtime.py завантажує артефакти формату dexmimic.weights.v1 на основі 12-вимірного часового вектора [u(t), u(t) − u(t−1)]. Перед активацією ваг виконується обов’язкова перевірка контрольної суми SHA-256, версії схеми та точної розмірності матриць: для сімейства ridge_poly2 формується 91-ознаковий поліноміальний базис [1, x_i (12), x_i² (12), x_i·x_j (66)] з матрицею ваг (91 × 6); для сімейства mlp реалізовано повнозв’язну мережу 12→32→6 з функцією активації tanh. У разі перевищення бюджету затримки 20 мс або виключення під час інференсу watchdog-механізм BR-A-02 миттєво перемикає керування на детермінований NumericalBaselineTranslator (MF-3) і фіксує подію fallback_interval, а після стабілізації затримки автоматично повертає модель.
+Модуль hand_controller.py інкапсулює модель шести приводів Feetech STS3215 (із механічною сталою часу τ = 60 мс) позаду незмінного шару безпеки SafetyLayer. Захисна логіка реалізує такі жорсткі обмеження: обмеження кутів діапазоном [0°; 80°] (BR-C-01, подія angle_clamped), обмеження швидкості зміни кута до 120°/с, апаратне обмеження струму 800 мА, контактна зупинка згинання при струмі понад 500 мА (BR-A-01, стан contact_halt з утриманням безпечної позиції), таймер втрати зв’язку 150 мс (стан link_loss_hold) та безумовна відмова на будь-які віддалені команди руху приводів із HTTP API, MQTT або LLM (метод reject_remote_command).
+
+Лістинг 3.1 — Незмінні апаратні обмеження безпеки SafetyLimits (hand_controller.py, рядки 33–42)
+001 | @dataclass(frozen=True)
+002 | class SafetyLimits:
+003 |     """Immutable hardware safety envelope per VNS BR-C-01 & BR-A-01."""
+004 | 
+005 |     min_angle_deg: float = 0.0
+006 |     max_angle_deg: float = 80.0
+007 |     max_speed_deg_s: float = 120.0
+008 |     max_current_ma: float = 800.0
+009 |     contact_current_threshold_ma: float = 500.0
+010 |     link_loss_timeout_ms: int = 150
+
+
+--- 3.3 Буферизація SQLite, протоколи MQTT, HTTP/OTA та конфігурація ---
+Модуль offline_buffer.py забезпечує гарантовану доставку записаних демонстрацій у разі тимчасової втрати зв’язку з FastAPI-сервером. Локальна база даних offline_spool.db працює у режимі WAL (Write-Ahead Logging) з увімкненою цілісністю зовнішніх ключів та каскадним видаленням після успішного завантаження. Схема складається з трьох таблиць: pending_sessions (метадані, лічильник спроб, текст останньої помилки), pending_telemetry_batches (пакети по 1000 зразків у JSON) та pending_events. Метод flush_all() виконує відправлення строго у порядку FIFO і зберігає невдалі записи до відновлення з’єднання.
+Взаємодія через брокер Eclipse Mosquitto реалізована у модулі protocols/mqtt_client.py на базі paho-mqtt (CallbackAPIVersion.VERSION2) із налаштованим повідомленням LWT (Last Will and Testament) про аварійне відключення. Контракт MQTT-топіків подано у таблиці 3.2.
+
+Таблиця 3.2 — Контракт MQTT-топіків IoT-клієнта DexMimic
+Топік | Напрям | QoS / Retain | Призначення та правила BR-C-01
+------------------------------------------------------------------------
+dexmimic/devices/{id}/status | PUB | 1 / True | Утримуваний статус online, control_boundary, LWT offline
+dexmimic/telemetry/live | PUB | 0 / False | Тротлена жива телеметрія (за замовч. 10 Гц / 100 мс)
+dexmimic/devices/{id}/alerts | PUB | 1 / False | Тривоги безпеки, зокрема br_c_01_violation та помилки JSON
+dexmimic/devices/{id}/config/set | SUB | 1 / False | Оновлення дозволеної конфігурації (ключі серво блокуються)
+dexmimic/devices/{id}/command | SUB | 1 / False | Тільки sync_model, sync_calibration, check_ota, reboot, factory_reset; move_servo/set_angle відхиляються
+
+Для локальної діагностики, калібрування та інтеграції з вебінтерфейсом працює асинхронний шлюз FastAPI/WebSocket (protocols/local_gateway.py, порт 8090). Він надає повний набір маршрутів /health, /edge/status, /edge/telemetry/latest, WebSocket /edge/ws/telemetry (10 Гц), /edge/config (GET/PATCH), /edge/calibration/capture (усереднення flat/bent), /edge/sessions/{start,stop}, /edge/sync/{model,flush}, /edge/ota/{check,apply}, /edge/reboot, /edge/factory-reset та симулятор HIL-сценаріїв /edge/simulate/scenario.
+Менеджер OTA-оновлень (ota_manager.py) звертається до GET /api/v1/firmware/releases і завантажує бінарні пакети з GET /api/v1/firmware/releases/{target}/{version}/bundle. Перед збереженням у /data/firmware/ та оновленням конфігурації обчислюється SHA-256 вмісту і звіряється із заголовком X-Firmware-SHA256 (будь-яка підміна пакета викликає ValueError без зміни версії). Менеджер конфігурації (config_manager.py) валідує поля через Pydantic, забороняє модифікацію апаратних ідентифікаторів device_code та hand_device_code, виконує атомарний запис через тимчасовий файл config.json.tmp, інкрементує boot_count під час reboot() та відновлює початкові версії й налаштування під час factory_reset() зі збереженням ідентифікаторів пристроїв.
+
+--- 3.4 Вбудована прошивка ESP32-C3 та ESP32-S3 (PlatformIO C++17) ---
+Паралельно з HIL-клієнтом підготовлено повноцінні проєкти PlatformIO C++17 для апаратного стенда: glove_esp32c3/ (драйвери ADS1115, EMA, ESP-NOW TX, BLE GATT периферія DexMimic-Glove-C3, менеджер живлення Option A/B, NVS) та hand_esp32s3/ (ESP-NOW RX з перевіркою CRC-16, офлайн-інференс ridge_poly2/mlp, незмінний SafetyLayer та шина Feetech STS3215 @ 1 Мбіт/с). Спільний заголовок common/dexmimic_protocol.h гарантує повний паритет констант і протоколу між усіма трьома рівнями системи (таблиця 3.3). Повні фрагменти ключового коду наведено у додатку А.
+
+Таблиця 3.3 — Матриця паритету параметрів між backend/, iot/edge_client/ та iot/firmware/
+Параметр / правило | Значення | Нормативне джерело
+------------------------------------------------------------------------
+V_DD / R_pullup | 3,300 В / 22000,0 Ом | backend/app/core/electrical.py
+ADS1115 GAIN_ONE / шкала | ±4,096 В / 32768 (0,125 мВ/LSB) | electrical.py, ads1115_reader.cpp
+Пороги обриву / КЗ | ≥ 3,150 В / ≤ 0,200 В | electrical.py, dexmimic_protocol.h
+Обмеження кута / швидкості | [0°; 80°] / ≤ 120,0°/с | VNS BR-C-01, safety_layer.{py,cpp}
+Поріг контакту / ліміт струму | 500,0 мА / 800,0 мА | VNS BR-A-01, BR-C-01
+Таймаут зв’язку / інференсу | 150 мс / 20,0 мс | VNS BR-A-01, BR-A-02
+Формат ваг ML | dexmimic.weights.v1 (91 / 12→32→6) | trainer.py, edge_inference.cpp
+Профіль BLE GATT (резерв) | d3a10001..0005-5b4f-4d1c-9e2a-... | ble_service.cpp, dexmimic_protocol.h
+
+
+========================================================================
+4 ТЕСТУВАННЯ ТА ІНТЕГРАЦІЯ IOT КЛІЄНТА ІЗ СЕРВЕРОМ
+========================================================================
+
+--- 4.1 Статичний аналіз коду та модульне тестування ---
+Якість коду пакета iot/edge_client/ перевірено лінтером ruff (перевірка правил та форматування 22 файлів вихідного коду) і набором модульних та інтеграційних тестів pytest (Python 3.12.14, pytest 9.2.0). Як видно з фактичного знімка консольного виводу на рисунку 4.1, усі 20 тестів завершилися успішно за 4,46 с; зафіксовано лише одне некритичне попередження залежності StarletteDeprecationWarning (щодо переходу httpx на httpx2 всередині fastapi.testclient).
+
+[Рисунок 4.1 — Результати статичного аналізу ruff та запуску 20 тестів pytest — файл: console_iot_tests.png]
+
+
+Таблиця 4.1 — Зведення автоматизованого тестування модулів iot/edge_client/tests/
+Тестовий модуль | К-сть | Перевірені інваріанти та сценарії | Результат
+------------------------------------------------------------------------
+test_config_ota_power.py | 3 | Збереження config.json, reboot, factory_reset; SC-4; OTA та відхилення підміни SHA-256 | PASSED
+test_electrical_and_glove.py | 5 | ADC↔V↔R_flex; обрив/КЗ; E_replay; GlovePacketV1 CRC-16; жести, EMA, ін’єкція збоїв | PASSED
+test_local_gateway.py | 3 | /health, /edge/status, WS, config; калібрування і запис; усі HIL-сценарії | PASSED
+test_model_runtime.py | 3 | Базис poly2 (91 ознака); паритет ridge_poly2 + SHA-256; MLP та BR-A-02 fallback | PASSED
+test_offline_buffer_and_mqtt.py | 2 | SQLite WAL збереження й flush без втрат; дозволені команди MQTT і відмова BR-C-01 | PASSED
+test_safety_layer.py | 4 | Clamp [0°;80°], slew 120°/с; ліміт 800 мА, відмова remote; contact_halt; link_loss 150 мс | PASSED
+
+
+--- 4.2 Наскрізне (E2E) інтеграційне тестування 5-сервісного контуру ---
+Наскрізну перевірку проведено на живому 5-сервісному стенді (TimescaleDB :5433, FastAPI API http://127.0.0.1:8000, брокер Mosquitto 127.0.0.1:1883, IoT Edge Gateway http://127.0.0.1:8090 та вебінтерфейс). Фактичний протокол запуску від 24.12.2026 наведено на рисунку 4.2.
+
+[Рисунок 4.2 — Протокол наскрізного (E2E) тестування контуру DexMimic Lab 4 — файл: console_e2e_lab4.png]
+
+Під час синхронізації IoT-клієнт отримав активну модель v0.5-ridge-prod (сімейство ridge_poly2, архітектура ridge_poly2_6dof, схема dexmimic.weights.v1, розмір 11516 Б, версія калібрування v3), перевірив контрольну суму SHA-256 (d96eb1d48783f61e...) та успішно перевів локальний рантайм у режим learned. За підсумками запису живої демонстрації зафіксовано 76 кадрів (456 вимірювань, 0 аварійних подій), середню похибку відтворення 1.5475° (норма BR-COMP-01 ≤ 10,0°), оцінку якості кінематики 91,49 та 54 агреговані інтервали у TimescaleDB; тимчасові тестові записи після перевірки коректно очищено.
+
+Таблиця 4.2 — Результати перевірки сценаріїв безпеки, MQTT та несправностей (E2E)
+Сценарій / перевірка | Вхідний вплив | Фактичний результат | Статус
+------------------------------------------------------------------------
+angle_clamp_test | Цільовий кут 95,0° | Обмежено до 80.0°, safety_state=normal | PASS
+remote_cmd_attack (HTTP) | move_servo (web_api:simulate) | accepted=False, правило BR-C-01 | PASS
+MQTT BR-C-01 attack | move_servo, angle=75 | Тривога br_c_01_violation (BR-C-01), status=1, telemetry=3 | PASS
+model_stall_80ms | Затримка +80 мс | baseline_fallback, 80.2037 мс (8 кадрів) | PASS
+model_stall_recovery | Зняття затримки | Повернення на learned, 0.1920 мс | PASS
+contact_overload (ch3) | Струм 560.0 мА | safety_state=contact_halt (зупинка згинання) | PASS
+wireless_drop | Втрата пакетів >150 мс | safety_state=link_loss_hold | PASS
+sensor_open_circuit (ch3) | V_AIN = 3.28 В | status=open_circuit, R=None | PASS
+sensor_short_fault (ch3) | V_AIN = 0.05 В | status=short_fault, R=None | PASS
+
+
+Таблиця 4.3 — Перевірка OTA-оновлення, перезавантаження та скидання конфігурації
+Компонент / операція | До операції | Після операції | Верифікація (SHA-256 / стан)
+------------------------------------------------------------------------
+OTA glove_esp32c3 | v1.1.0 | v1.2.0 | 766 Б, aa161d9b1fa03b81... (OK)
+OTA hand_esp32s3 | v1.1.0 | v1.2.0 | 801 Б, 77e32cb6c167ec94... (OK)
+Reboot (/edge/reboot) | boot_count = 3 | boot_count = 4 | Транзитні збої скинуто, NVS збережено
+Factory reset | v1.2.0 (оновлена) | v1.1.0 (базова) | Збережено ID GLOVE-XIAO-01
+Пост-ресет ресинхр. | Базова конфігурація | Модель v0.5-ridge-prod | safety=normal, MQTT/API online
+
+
+--- 4.3 Аналіз графічних результатів експериментів ---
+На рисунку 4.3 візуалізовано часову траєкторію каналу 3 (index_curl, 39 послідовних кроків зі справжнього E2E-прогону). У фазі power_grasp (кроки 0–7) фактичний кут плавно відстежує цільовий (від 12,05° до 16,91°). У фазі angle_clamp_test (кроки 8–13) попри команду 95,0° цільовий кут жорстко утримується на позначці 80,0° (BR-C-01), а фактичний кут наростає з обмеженням швидкості slew-rate. У фазі model_stall_80ms (кроки 14–21) watchdog BR-A-02 переводить керування на резервний бейзлайн (позначені трикутниками), після чого на кроці 22 відбувається чисте повернення на модель learned. У фазі contact_overload (кроки 27–32) ін’єкція струму 560 мА миттєво переводить привід у стан contact_halt: фактичний кут заморожується на 39,95° попри подальше зростання цільового кута до 44,63°. Після команди clear_faults (кроки 33–38) привід штатно поновлює відпрацювання.
+
+[Рисунок 4.3 — Траєкторія відпрацювання меж безпеки BR-C-01 / BR-A-01 / BR-A-02 (канал 3) — файл: fig_safety_trajectory.png]
+
+На рисунку 4.4 показано розподіл затримки локального офлайн-інференсу моделі v0.5-ridge-prod на 120 послідовних живих кадрах. Усі 120 кадрів (100,0 %) виконалися із величезним запасом відносно бюджету BR-A-02 (20,0 мс): навіть абсолютний максимум (1,0040 мс на кадрі #21) становить лише 5,02 % виділеного вікна. Зведені статистичні характеристики подано у таблиці 4.4.
+
+[Рисунок 4.4 — Розподіл затримки офлайн-інференсу (120 живих кадрів) проти бюджету 20 мс — файл: fig_inference_latency.png]
+
+
+Таблиця 4.4 — Статистика затримки офлайн-інференсу v0.5-ridge-prod (n = 120)
+Метрика | Значення, мс | Частка від 20 мс, % | Примітка
+------------------------------------------------------------------------
+min | 0.1545 | 0.77 | Найшвидший кадр вибірки
+p50 (медіана) | 0.2142 | 1.07 | Типовий час інференсу
+mean | 0.2397 | 1.20 | std = 0.1058 мс
+p95 | 0.3870 | 1.93 | 95-й перцентиль
+p99 | 0.5965 | 2.98 | 99-й перцентиль
+max | 1.0040 | 5.02 | Пік на кадрі #21 (в межах 20 мс)
+Загалом у бюджеті | 120/120 | 100.0 | Сер. E_replay у нормі: 2.236°
+
+На рисунку 4.5 наведено порівняння розрахункової автономності Option B (1S LiPo 500, 650 та 800 мА·год) для HIL-моделі Python і теоретичної моделі сну прошивки C++ відносно цільового коридору SC-4 (10–15 год), а також декомпозицію середнього струму HIL (49,00 мА). Найбільшу частку споживання (26,25 мА, або 53,6 %) створює короткий радіоімпульс передавача під час TX-бурсту (175 мА протягом 3 мс із періоду 20 мс), що підтверджує ефективність зменшення потужності TX до +11 дБм та зниження частоти ЦП до 80 МГц у прошивці glove_esp32c3.
+
+[Рисунок 4.5 — Автономність 1S LiPo (SC-4) та структура середнього струму вузла рукавички — файл: fig_power_budget_sc4.png]
+
+
+========================================================================
+ВИСНОВКИ
+========================================================================
+У ході виконання лабораторної роботи № 4 розроблено, інтегровано та всебічно протестовано автономний IoT-клієнт системи DexMimic у вигляді двох узгоджених артефактів: запускаємого HIL-середовища на Python 3.12 (iot/edge_client/) з брокером Mosquitto і локальним шлюзом FastAPI/WebSocket (:8090) та вбудованої прошивки C++17 для PlatformIO (glove_esp32c3/ і hand_esp32s3/). Окремий Android-застосунок у межах роботи не розроблявся, проте у прошивці закладено повний контракт BLE GATT UUID.
+  — Забезпечено 100 % математичний та протокольний паритет між бекендом, HIL-клієнтом і прошивкою: формули ADS1115 (GAIN_ONE ±4,096 В, 0,125 мВ/LSB) та закону Ома (R_pullup = 22 кОм, V_DD = 3,300 В, RC 100 нФ X7R), пороги обриву (3,150 В) і КЗ (0,200 В), упакований 24-байтний кадр GlovePacketV1 із CRC-16/CCITT-FALSE та формат артефактів dexmimic.weights.v1.
+  — Програмно перевірено й зафіксовано дотримання усіх правил безпеки: межа BR-C-01 (кути [0°; 80°], швидкість ≤ 120°/с, струм ≤ 800 мА, безумовне блокування команд move_servo через HTTP API та MQTT з публікацією тривоги br_c_01_violation), межа BR-A-01 (контактна зупинка contact_halt при 560 мА та утримання link_loss_hold при втраті пакетів понад 150 мс) та BR-A-02 (watchdog затримки 20 мс із миттєвим переходом на бейзлайн при ін’єкції +80 мс і чистим відновленням).
+  — Під час живого E2E-тестування локальний офлайн-інференс моделі v0.5-ridge-prod (SHA-256 підтверджено, 11 516 Б) на 120 кадрах показав mean = 0,2397 мс, p95 = 0,3870 мс, p99 = 0,5965 мс і max = 1,0040 мс (лише 5,02 % бюджету 20 мс, 100,0 % у нормі). Записана жива демонстрація (76 кадрів, 456 вимірювань) досягла середньої похибки E_replay = 1,5475° за допуску BR-COMP-01 ≤ 10,0° та оцінки якості 91,49.
+  — Перевірено енергонезалежний цикл керування (SQLite WAL буфер без втрат, OTA v1.1.0→v1.2.0 із верифікацією X-Firmware-SHA256, інкремент boot_count 3→4 при reboot та збереження GLOVE-XIAO-01 при factory_reset). Аналіз бюджету живлення SC-4 виявив, що для консервативної HIL-моделі (49,00 мА) елемент 500 мА·год дає 9,39 год (поза межею 10 год), тоді як 650 мА·год (12,20 год) і 800 мА·год (15,02 год) покривають цільовий діапазон; у прошивці з режимом light-sleep і TX +11 дБм (38,08 мА) навіть 500 мА·год забезпечує 11,16 год.
+  — Якість коду підтверджено відсутністю помилок лінтера та форматування ruff (22 файли) і проходженням 20/20 модульних та інтеграційних тестів pytest за 4,46 с. Для подальшої інтеграції (Лабораторна робота № 5) відкритий шлюз /edge/* і MQTT-стрім повністю готові до підключення вебклієнта.
+
+========================================================================
+ПЕРЕЛІК ДЖЕРЕЛ ПОСИЛАННЯ
+========================================================================
+1. ДСТУ 3008:2015. Інформація та документація. Звіти у сфері науки і техніки. Структура та правила оформлювання. Чинний від 2017-07-01. Київ : ДП «УкрНДНЦ», 2016. 31 с.
+2. ESP32-C3 Technical Reference Manual / Espressif Systems. URL: https://www.espressif.com/sites/default/files/documentation/esp32-c3_technical_reference_manual_en.pdf (дата звернення: 24.12.2026).
+3. ESP32-S3 Technical Reference Manual / Espressif Systems. URL: https://www.espressif.com/sites/default/files/documentation/esp32-s3_technical_reference_manual_en.pdf (дата звернення: 24.12.2026).
+4. ADS111x Ultra-Small, Low-Power, I2C-Compatible, 860-SPS, 16-Bit ADCs with Internal Reference, Oscillator, and Programmable Comparator / Texas Instruments. URL: https://www.ti.com/lit/ds/symlink/ads1115.pdf (дата звернення: 24.12.2026).
+5. MQTT Version 3.1.1 / OASIS Standard. URL: https://docs.oasis-open.org/mqtt/mqtt/v3.1.1/os/mqtt-v3.1.1-os.html (дата звернення: 24.12.2026).
+6. Write-Ahead Logging / SQLite Documentation. URL: https://www.sqlite.org/wal.html (дата звернення: 24.12.2026).
+7. FastAPI Framework Documentation / Tiangolo. URL: https://fastapi.tiangolo.com/ (дата звернення: 24.12.2026).
+8. PlatformIO Core Documentation / PlatformIO Labs. URL: https://docs.platformio.org/en/latest/ (дата звернення: 24.12.2026).
+9. NumPy User Guide / NumPy Developers. URL: https://numpy.org/doc/stable/ (дата звернення: 24.12.2026).
+
+========================================================================
+ДОДАТОК А
+Ключові лістинги програмного коду IoT-клієнта та вбудованої прошивки
+========================================================================
+
+Лістинг А.1 — Електричні перетворення та діагностика датчиків (iot/edge_client/src/dexmimic_iot/electrical.py)
+001 | """Electrical & kinematic derivations matching backend/app/core/electrical.py exactly."""
+002 | 
+003 | from __future__ import annotations
+004 | 
+005 | from typing import Literal
+006 | 
+007 | SensorStatus = Literal["ok", "open_circuit", "short_fault"]
+008 | 
+009 | ADS1115_POSITIVE_FULL_SCALE = 32768.0
+010 | DEFAULT_GAIN_FS_VOLTS = 4.096
+011 | DEFAULT_VDD_VOLTS = 3.300
+012 | DEFAULT_PULLUP_OHMS = 22000.0
+013 | DEFAULT_OPEN_FAULT_VOLTS = 3.150
+014 | DEFAULT_SHORT_FAULT_VOLTS = 0.200
+015 | 
+016 | 
+017 | def adc_raw_to_volts(adc_raw: int, gain_fs_volts: float = DEFAULT_GAIN_FS_VOLTS) -> float:
+018 |     """Convert a signed 16-bit single-ended ADS1115 reading to volts.
+019 | 
+020 |     At GAIN_ONE (+/-4.096 V), 1 LSB = 4.096 / 32768 = 0.000125 V (0.125 mV).
+021 |     """
+022 |     return round(adc_raw * (gain_fs_volts / ADS1115_POSITIVE_FULL_SCALE), 4)
+023 | 
+024 | 
+025 | def volts_to_adc_raw(volts: float, gain_fs_volts: float = DEFAULT_GAIN_FS_VOLTS) -> int:
+026 |     """Convert divider voltage to clamped signed 16-bit single-ended ADS1115 counts."""
+027 |     counts = round(volts * (ADS1115_POSITIVE_FULL_SCALE / gain_fs_volts))
+028 |     return int(max(0, min(32767, counts)))
+029 | 
+030 | 
+031 | def volts_to_flex_resistance_ohms(
+032 |     volts: float,
+033 |     *,
+034 |     vdd_volts: float = DEFAULT_VDD_VOLTS,
+035 |     pullup_ohms: float = DEFAULT_PULLUP_OHMS,
+036 |     open_fault_volts: float = DEFAULT_OPEN_FAULT_VOLTS,
+037 |     short_fault_volts: float = DEFAULT_SHORT_FAULT_VOLTS,
+038 | ) -> tuple[float | None, SensorStatus]:
+039 |     """Recover physical Spectra Symbol flex resistance from low-side divider voltage.
+040 | 
+041 |     Formula: R_flex = R_pullup * (V_AIN / (V_DD - V_AIN))
+042 |     Returns (resistance_ohms_or_None, sensor_status).
+043 |     """
+044 |     if volts >= open_fault_volts or volts >= vdd_volts:
+045 |         return None, "open_circuit"
+046 |     if volts <= short_fault_volts:
+047 |         return None, "short_fault"
+048 |     resistance = pullup_ohms * (volts / (vdd_volts - volts))
+049 |     return round(resistance, 1), "ok"
+050 | 
+051 | 
+052 | def flex_resistance_to_volts(
+053 |     resistance_ohms: float,
+054 |     *,
+055 |     vdd_volts: float = DEFAULT_VDD_VOLTS,
+056 |     pullup_ohms: float = DEFAULT_PULLUP_OHMS,
+057 | ) -> float:
+058 |     """Compute low-side divider node voltage V_AIN from flex resistance."""
+059 |     if resistance_ohms < 0:
+060 |         raise ValueError("resistance_ohms must be non-negative.")
+061 |     return round(vdd_volts * (resistance_ohms / (pullup_ohms + resistance_ohms)), 4)
+062 | 
+063 | 
+064 | def compute_replay_error(target_angle_deg: float, actual_angle_deg: float) -> float:
+065 |     """Instantaneous replay error per VNS BR-COMP-01: E_replay(t) = |theta_target - theta_hand|."""
+066 |     return round(abs(target_angle_deg - actual_angle_deg), 4)
+
+
+Лістинг А.2 — Розширення poly2 та watchdog інференсу BR-A-02 (model_runtime.py, фрагменти)
+001 | def expand_poly2(x_scaled: np.ndarray) -> np.ndarray:
+002 |     """Expand standardized 12-dim temporal features into 91-dim degree-2 basis.
+003 | 
+004 |     Order matches backend/app/services/ml/trainer.py exactly:
+005 |     [1, x_i (12), x_i^2 (12), x_i * x_j for i < j (66)] -> 91 columns.
+006 |     """
+007 |     n_samples, dim = x_scaled.shape
+008 |     cols: list[np.ndarray] = [np.ones((n_samples, 1), dtype=np.float64), x_scaled]
+009 |     cols.append(x_scaled * x_scaled)
+010 |     for i in range(dim):
+011 |         for j in range(i + 1, dim):
+012 |             cols.append((x_scaled[:, i] * x_scaled[:, j])[:, None])
+013 |     return np.hstack(cols)
+014 | 
+015 | # --- predict_frame() ---
+016 |     def predict_frame(self, norm_pose: np.ndarray) -> InferenceResult:
+017 |         """Predict 6-DoF target angles with strict BR-A-02 latency watchdog and fallback."""
+018 |         pose = np.clip(np.asarray(norm_pose, dtype=np.float64).reshape(6), 0.0, 1.0)
+019 |         if self._artifact is None:
+020 |             t0 = time.perf_counter()
+021 |             angles = self.baseline.predict_frame(pose)
+022 |             elapsed_ms = (time.perf_counter() - t0) * 1000.0
+023 |             self._latency_history_ms.append(elapsed_ms)
+024 |             self._last_source = "baseline_default"
+025 |             return InferenceResult(
+026 |                 target_angles_deg=angles,
+027 |                 source="baseline_default",
+028 |                 latency_ms=round(elapsed_ms, 4),
+029 |                 fallback_triggered=False,
+030 |             )
+031 | 
+032 |         t0 = time.perf_counter()
+033 |         try:
+034 |             angles = self._run_learned_inference(pose)
+035 |             elapsed_ms = (time.perf_counter() - t0) * 1000.0 + self._injected_stall_ms
+036 |             self._latency_history_ms.append(elapsed_ms)
+037 |             if elapsed_ms > self.latency_budget_ms:
+038 |                 fallback_angles = self.baseline.predict_frame(pose)
+039 |                 self._fallback_count += 1
+040 |                 self._last_source = "baseline_fallback"
+041 |                 return InferenceResult(
+042 |                     target_angles_deg=fallback_angles,
+043 |                     source="baseline_fallback",
+044 |                     latency_ms=round(elapsed_ms, 4),
+045 |                     fallback_triggered=True,
+046 |                     reason=(
+047 |                         f"Inference latency {elapsed_ms:.2f} ms exceeded "
+048 |                         f"budget {self.latency_budget_ms:.2f} ms (BR-A-02)."
+049 |                     ),
+050 |                 )
+051 |             self._last_source = "learned"
+052 |             return InferenceResult(
+053 |                 target_angles_deg=angles,
+054 |                 source="learned",
+055 |                 latency_ms=round(elapsed_ms, 4),
+056 |                 fallback_triggered=False,
+057 |             )
+058 |         except Exception as exc:
+059 |             elapsed_ms = (time.perf_counter() - t0) * 1000.0 + self._injected_stall_ms
+060 |             self._latency_history_ms.append(elapsed_ms)
+061 |             fallback_angles = self.baseline.predict_frame(pose)
+062 |             self._fallback_count += 1
+063 |             self._last_source = "baseline_fallback"
+064 |             return InferenceResult(
+065 |                 target_angles_deg=fallback_angles,
+066 |                 source="baseline_fallback",
+067 |                 latency_ms=round(elapsed_ms, 4),
+068 |                 fallback_triggered=True,
+069 |                 reason=f"Learned model error ({exc}); switched to baseline (BR-A-02).",
+070 |             )
+
+
+Лістинг А.3 — Незмінний шар безпеки SafetyLayer (hand_controller.py, рядки 45–129)
+001 | class SafetyLayer:
+002 |     """Enforces immutable BR-C-01 and BR-A-01 boundaries on the ESP32-S3 hand controller."""
+003 | 
+004 |     def __init__(self, limits: SafetyLimits | None = None) -> None:
+005 |         self.limits = limits or SafetyLimits()
+006 |         self.remote_rejection_count: int = 0
+007 |         self.last_rejection: RemoteCommandRejection | None = None
+008 | 
+009 |     def clamp_angles(
+010 |         self,
+011 |         requested_angles: np.ndarray,
+012 |     ) -> tuple[np.ndarray, list[SafetyEvent]]:
+013 |         """Hard-clamp commanded targets to [0, 80] deg (BR-C-01)."""
+014 |         req = np.asarray(requested_angles, dtype=np.float64).reshape(6)
+015 |         events: list[SafetyEvent] = []
+016 |         clamped = np.empty(6, dtype=np.float64)
+017 |         for idx in range(6):
+018 |             val = float(req[idx])
+019 |             if val > self.limits.max_angle_deg:
+020 |                 clamped[idx] = self.limits.max_angle_deg
+021 |                 events.append(
+022 |                     SafetyEvent(
+023 |                         event_type="angle_clamped",
+024 |                         channel_id=idx + 1,
+025 |                         measured_value=round(val, 2),
+026 |                         details=(
+027 |                             f"Target {val:.2f} deg exceeded hard max "
+028 |                             f"{self.limits.max_angle_deg:.2f} deg (BR-C-01)."
+029 |                         ),
+030 |                     )
+031 |                 )
+032 |             elif val < self.limits.min_angle_deg:
+033 |                 clamped[idx] = self.limits.min_angle_deg
+034 |                 events.append(
+035 |                     SafetyEvent(
+036 |                         event_type="angle_clamped",
+037 |                         channel_id=idx + 1,
+038 |                         measured_value=round(val, 2),
+039 |                         details=(
+040 |                             f"Target {val:.2f} deg below hard min "
+041 |                             f"{self.limits.min_angle_deg:.2f} deg (BR-C-01)."
+042 |                         ),
+043 |                     )
+044 |                 )
+045 |             else:
+046 |                 clamped[idx] = val
+047 |         return clamped, events
+048 | 
+049 |     def apply_slew_limit(
+050 |         self,
+051 |         current_angles: np.ndarray,
+052 |         target_angles: np.ndarray,
+053 |         dt_s: float,
+054 |     ) -> np.ndarray:
+055 |         """Limit angular velocity to max_speed_deg_s (120 deg/s, BR-C-01)."""
+056 |         max_step = self.limits.max_speed_deg_s * max(dt_s, 0.001)
+057 |         delta = np.clip(target_angles - current_angles, -max_step, max_step)
+058 |         return np.clip(current_angles + delta, self.limits.min_angle_deg, self.limits.max_angle_deg)
+059 | 
+060 |     def cap_current(self, currents_ma: np.ndarray) -> np.ndarray:
+061 |         """Hard-cap reported/commanded motor current at max_current_ma (800 mA)."""
+062 |         return np.clip(currents_ma, 0.0, self.limits.max_current_ma)
+063 | 
+064 |     def reject_remote_command(
+065 |         self,
+066 |         *,
+067 |         source: str,
+068 |         command: str,
+069 |         payload: dict[str, Any] | None = None,
+070 |     ) -> RemoteCommandRejection:
+071 |         """Strictly reject any live motor/servo actuation command from Web/MQTT/LLM (BR-C-01)."""
+072 |         self.remote_rejection_count += 1
+073 |         rejection = RemoteCommandRejection(
+074 |             accepted=False,
+075 |             rule="BR-C-01",
+076 |             source=source,
+077 |             command=command,
+078 |             reason=(
+079 |                 f"Rejected live motor/servo command '{command}' from {source}. "
+080 |                 "Cloud, Web API, MQTT, and LLM are strictly non-control surfaces (BR-C-01)."
+081 |             ),
+082 |             occurred_at=datetime.now(UTC).isoformat(),
+083 |         )
+084 |         self.last_rejection = rejection
+085 |         return rejection
+
+
+Лістинг А.4 — Перехоплення заборонених команд MQTT BR-C-01 (protocols/mqtt_client.py, рядки 210–251)
+001 |     def handle_command_message(self, topic: str, payload_bytes: bytes) -> dict[str, Any]:
+002 |         try:
+003 |             data = json.loads(payload_bytes.decode("utf-8"))
+004 |         except Exception as exc:
+005 |             err = {"accepted": False, "error": f"Invalid JSON command payload: {exc}"}
+006 |             self.publish_alert({"type": "command_error", **err})
+007 |             return err
+008 | 
+009 |         if not isinstance(data, dict):
+010 |             err = {"accepted": False, "error": "Command payload must be a JSON object."}
+011 |             self.publish_alert({"type": "command_error", **err})
+012 |             return err
+013 | 
+014 |         cmd = str(data.get("command") or data.get("action") or "").strip().lower()
+015 |         has_servo_keys = any(
+016 |             k in data for k in ("angles", "angle_deg", "target_angles", "servo_id")
+017 |         )
+018 |         if cmd in FORBIDDEN_CONTROL_COMMANDS or has_servo_keys:
+019 |             rej = self.safety_layer.reject_remote_command(
+020 |                 source=f"mqtt:{topic}",
+021 |                 command=cmd or "servo_override",
+022 |                 payload=data,
+023 |             )
+024 |             self.publish_alert(
+025 |                 {
+026 |                     "type": "br_c_01_violation",
+027 |                     "rule": rej.rule,
+028 |                     "source": rej.source,
+029 |                     "command": rej.command,
+030 |                     "reason": rej.reason,
+031 |                 }
+032 |             )
+033 |             return {"accepted": False, "rule": rej.rule, "reason": rej.reason}
+034 | 
+035 |         if cmd not in ALLOWED_COMMANDS:
+036 |             err = {"accepted": False, "error": f"Unsupported command '{cmd}'."}
+037 |             self.publish_alert({"type": "command_rejected", **err})
+038 |             return err
+039 | 
+040 |         if self.on_command is not None:
+041 |             self.on_command(cmd, data)
+042 |         return {"accepted": True, "command": cmd}
+
+
+Лістинг А.5 — Упакований кадр GlovePacketV1 та CRC-16/CCITT-FALSE (iot/firmware/common/dexmimic_protocol.h, рядки 93–152)
+001 | // ---------------------------------------------------------------------------
+002 | // Packed Binary ESP-NOW Frame (Little-Endian, 24 bytes total)
+003 | // ---------------------------------------------------------------------------
+004 | inline constexpr uint16_t kGlovePacketMagic = 0x4D44U;  // ASCII "DM" in LE bytes {0x44, 0x4D}
+005 | inline constexpr uint8_t kEspNowChannel = 1U;
+006 | 
+007 | struct __attribute__((packed)) GlovePacketV1 {
+008 |     uint16_t magic;                  // [0..1]   kGlovePacketMagic (0x4D44)
+009 |     uint16_t seq;                    // [2..3]   Rolling sequence number
+010 |     uint32_t timestamp_us;           // [4..7]   Sampling instant from micros()
+011 |     uint16_t adc_raw[kDofCount];     // [8..19]  Raw 16-bit ADS1115 readings (ch 1..6)
+012 |     uint8_t fault_mask;              // [20]     Per-channel + open/short fault flags
+013 |     uint8_t battery_pct;             // [21]     0..100 % (255 = USB-C external power)
+014 |     uint16_t crc16;                  // [22..23] CRC-16/CCITT-FALSE over bytes [0..21]
+015 | };
+016 | 
+017 | static_assert(sizeof(GlovePacketV1) == 24U, "GlovePacketV1 must be exactly 24 bytes");
+018 | static_assert(offsetof(GlovePacketV1, magic) == 0U, "magic offset mismatch");
+019 | static_assert(offsetof(GlovePacketV1, seq) == 2U, "seq offset mismatch");
+020 | static_assert(offsetof(GlovePacketV1, timestamp_us) == 4U, "timestamp_us offset mismatch");
+021 | static_assert(offsetof(GlovePacketV1, adc_raw) == 8U, "adc_raw offset mismatch");
+022 | static_assert(offsetof(GlovePacketV1, fault_mask) == 20U, "fault_mask offset mismatch");
+023 | static_assert(offsetof(GlovePacketV1, battery_pct) == 21U, "battery_pct offset mismatch");
+024 | static_assert(offsetof(GlovePacketV1, crc16) == 22U, "crc16 offset mismatch");
+025 | 
+026 | // ---------------------------------------------------------------------------
+027 | // CRC-16/CCITT-FALSE (poly=0x1021, init=0xFFFF, refin=false, refout=false, xorout=0x0000)
+028 | // ---------------------------------------------------------------------------
+029 | inline uint16_t crc16Ccitt(const uint8_t* data, std::size_t length) {
+030 |     uint16_t crc = 0xFFFFU;
+031 |     if (data == nullptr) {
+032 |         return crc;
+033 |     }
+034 |     for (std::size_t i = 0; i < length; ++i) {
+035 |         crc ^= static_cast<uint16_t>(data[i]) << 8U;
+036 |         for (uint8_t bit = 0; bit < 8U; ++bit) {
+037 |             if ((crc & 0x8000U) != 0U) {
+038 |                 crc = static_cast<uint16_t>((crc << 1U) ^ 0x1021U);
+039 |             } else {
+040 |                 crc = static_cast<uint16_t>(crc << 1U);
+041 |             }
+042 |         }
+043 |     }
+044 |     return crc;
+045 | }
+046 | 
+047 | inline uint16_t computeGlovePacketCrc(const GlovePacketV1& pkt) {
+048 |     return crc16Ccitt(reinterpret_cast<const uint8_t*>(&pkt), offsetof(GlovePacketV1, crc16));
+049 | }
+050 | 
+051 | inline void finalizeGlovePacket(GlovePacketV1& pkt) {
+052 |     pkt.magic = kGlovePacketMagic;
+053 |     pkt.crc16 = computeGlovePacketCrc(pkt);
+054 | }
+055 | 
+056 | inline bool verifyGlovePacket(const GlovePacketV1& pkt) {
+057 |     if (pkt.magic != kGlovePacketMagic) {
+058 |         return false;
+059 |     }
+060 |     return computeGlovePacketCrc(pkt) == pkt.crc16;
+
+
+Лістинг А.6 — Опитування dual ADS1115 і фільтр EMA (iot/firmware/glove_esp32c3/src/ads1115_reader.cpp, рядки 31–95)
+001 | GloveFrame DualAds1115Reader::readFrame(
+002 |     const std::array<uint16_t, kDofCount>& flat_adc,
+003 |     const std::array<uint16_t, kDofCount>& bent_adc,
+004 |     float ema_alpha
+005 | ) {
+006 |     GloveFrame frame{};
+007 |     frame.timestamp_us = micros();
+008 |     frame.fault_mask = 0U;
+009 | 
+010 |     const float alpha = clampFloat(ema_alpha, 0.05f, 1.0f);
+011 |     const float one_minus_alpha = 1.0f - alpha;
+012 | 
+013 |     for (std::size_t ch = 0; ch < kDofCount; ++ch) {
+014 |         int16_t signed_raw = 0;
+015 |         const bool is_chip1 = (ch < 3U);
+016 |         const uint8_t pin = static_cast<uint8_t>(is_chip1 ? ch : (ch - 3U));
+017 | 
+018 |         if (is_chip1) {
+019 |             signed_raw = ads1_ok_ ? ads1_.readADC_SingleEnded(pin) : static_cast<int16_t>(32767);
+020 |         } else {
+021 |             signed_raw = ads2_ok_ ? ads2_.readADC_SingleEnded(pin) : static_cast<int16_t>(32767);
+022 |         }
+023 | 
+024 |         // Clamp negative zero-crossing noise before packing into uint16_t wire field
+025 |         const uint16_t adc_u16 = (signed_raw < 0) ? 0U : static_cast<uint16_t>(signed_raw);
+026 |         const float volts = adcRawToVolts(static_cast<int16_t>(adc_u16));
+027 | 
+028 |         float r_ohms = 0.0f;
+029 |         const SensorFaultStatus status = voltsToFlexResistanceOhms(volts, r_ohms);
+030 | 
+031 |         GloveChannelReading& reading = frame.channels[ch];
+032 |         reading.adc_raw = adc_u16;
+033 |         reading.volts = volts;
+034 |         reading.resistance_ohms = r_ohms;
+035 |         reading.status = status;
+036 | 
+037 |         if (status == SensorFaultStatus::OpenCircuit) {
+038 |             frame.fault_mask |= static_cast<uint8_t>(1U << ch);
+039 |             frame.fault_mask |= FAULT_MASK_OPEN_ANY;
+040 |         } else if (status == SensorFaultStatus::ShortFault) {
+041 |             frame.fault_mask |= static_cast<uint8_t>(1U << ch);
+042 |             frame.fault_mask |= FAULT_MASK_SHORT_ANY;
+043 |         }
+044 | 
+045 |         const float span = static_cast<float>(bent_adc[ch]) - static_cast<float>(flat_adc[ch]);
+046 |         const float norm = (span > 1.0f)
+047 |                                ? clampFloat(
+048 |                                      (static_cast<float>(adc_u16) - static_cast<float>(flat_adc[ch])) /
+049 |                                          span,
+050 |                                      0.0f, 1.0f
+051 |                                  )
+052 |                                : 0.0f;
+053 |         reading.norm_raw = norm;
+054 | 
+055 |         if (!ema_initialized_) {
+056 |             ema_state_[ch] = norm;
+057 |         } else {
+058 |             ema_state_[ch] = alpha * norm + one_minus_alpha * ema_state_[ch];
+059 |         }
+060 |         reading.norm_ema = ema_state_[ch];
+061 |     }
+062 | 
+063 |     ema_initialized_ = true;
+064 |     return frame;
+065 | }
+
+
+Лістинг А.7 — Апаратний захист SafetyLayer::apply (iot/firmware/hand_esp32s3/src/safety_layer.cpp, рядки 23–110)
+001 | SafetyReport SafetyLayer::apply(
+002 |     CommandOrigin origin,
+003 |     const std::array<float, kDofCount>& requested_angles_deg,
+004 |     const std::array<float, kDofCount>& measured_currents_ma,
+005 |     uint32_t now_ms,
+006 |     uint32_t last_valid_packet_ms,
+007 |     bool has_received_packet
+008 | ) {
+009 |     SafetyReport report{};
+010 | 
+011 |     // BR-C-01: Immutable rejection of Web/MQTT/LLM live servo commands
+012 |     if (!isCommandOriginAllowed(origin)) {
+013 |         report.remote_cmd_rejected = true;
+014 |         report.safe_angles_deg = last_safe_angles_;
+015 |         ++remote_reject_count_;
+016 |         return report;
+017 |     }
+018 | 
+019 |     float dt_s = DEFAULT_LOOP_PERIOD_US / 1000000.0f;
+020 |     if (initialized_) {
+021 |         const uint32_t dt_ms = now_ms - last_update_ms_;
+022 |         dt_s = clampFloat(static_cast<float>(dt_ms) / 1000.0f, 0.001f, 0.250f);
+023 |     }
+024 |     last_update_ms_ = now_ms;
+025 |     initialized_ = true;
+026 | 
+027 |     // BR-A-01: Wireless link-loss watchdog (150 ms)
+028 |     const bool link_expired =
+029 |         !has_received_packet || ((now_ms - last_valid_packet_ms) > LINK_TIMEOUT_MS);
+030 |     if (link_expired) {
+031 |         report.link_loss_hold = true;
+032 |         report.safe_angles_deg = last_safe_angles_;
+033 |         if (!prev_link_loss_) {
+034 |             ++link_loss_count_;
+035 |             prev_link_loss_ = true;
+036 |         }
+037 |         return report;
+038 |     }
+039 |     prev_link_loss_ = false;
+040 | 
+041 |     const float max_delta_deg = MAX_SPEED_DEG_S * dt_s;
+042 | 
+043 |     for (std::size_t ch = 0; ch < kDofCount; ++ch) {
+044 |         const float current_ma = measured_currents_ma[ch];
+045 | 
+046 |         // BR-C-01: Hard overcurrent torque cutoff (800 mA)
+047 |         if (current_ma >= MAX_CURRENT_MA) {
+048 |             report.torque_cutoff[ch] = true;
+049 |             report.safe_angles_deg[ch] = last_safe_angles_[ch];
+050 |             ++overcurrent_cutoff_count_;
+051 |             continue;
+052 |         }
+053 | 
+054 |         float req = requested_angles_deg[ch];
+055 |         if (!std::isfinite(req)) {
+056 |             req = last_safe_angles_[ch];
+057 |         }
+058 | 
+059 |         // BR-C-01: Hard joint angle clamp [0°, 80°]
+060 |         if (req < MIN_ANGLE_DEG || req > MAX_ANGLE_DEG) {
+061 |             report.angle_clamped[ch] = true;
+062 |             ++angle_clamp_count_;
+063 |             req = clampFloat(req, MIN_ANGLE_DEG, MAX_ANGLE_DEG);
+064 |         }
+065 | 
+066 |         // BR-A-01: Contact flexion halt (500 mA) — prevent further flexion, allow opening
+067 |         if (current_ma >= CONTACT_CURRENT_MA && req > last_safe_angles_[ch]) {
+068 |             report.contact_halted[ch] = true;
+069 |             ++contact_halt_count_;
+070 |             req = last_safe_angles_[ch];
+071 |         }
+072 | 
+073 |         // BR-C-01: Slew-rate limiter (120°/s)
+074 |         const float delta = req - last_safe_angles_[ch];
+075 |         if (delta > max_delta_deg) {
+076 |             req = last_safe_angles_[ch] + max_delta_deg;
+077 |             report.slew_limited[ch] = true;
+078 |         } else if (delta < -max_delta_deg) {
+079 |             req = last_safe_angles_[ch] - max_delta_deg;
+080 |             report.slew_limited[ch] = true;
+081 |         }
+082 | 
+083 |         last_safe_angles_[ch] = req;
+084 |         report.safe_angles_deg[ch] = req;
+085 |     }
+086 | 
+087 |     return report;
+088 | }
+
+
+Лістинг А.8 — Локальний інференс і watchdog 20 мс (iot/firmware/hand_esp32s3/src/edge_inference.cpp, рядки 219–271)
+001 | InferenceResult EdgeInferenceEngine::predict(
+002 |     const std::array<float, kDofCount>& norm_pose,
+003 |     BaselineTranslator& baseline
+004 | ) {
+005 |     InferenceResult res{};
+006 | 
+007 |     if (family_ == ModelFamily::None) {
+008 |         res.angles_deg = baseline.predictAngles(norm_pose, false);
+009 |         res.used_fallback = true;
+010 |         res.latency_ms = 0.0f;
+011 |         last_latency_ms_ = 0.0f;
+012 |         return res;
+013 |     }
+014 | 
+015 |     const uint32_t t0_us = micros();
+016 | 
+017 |     if (simulated_stall_ms_ > 0U) {
+018 |         delay(simulated_stall_ms_);
+019 |     }
+020 | 
+021 |     std::array<float, kTemporalFeatureCount> x_scaled{};
+022 |     buildFeatures(norm_pose, x_scaled);
+023 | 
+024 |     const std::array<float, kDofCount> model_angles =
+025 |         (family_ == ModelFamily::RidgePoly2) ? evalRidgePoly2(x_scaled) : evalMlp(x_scaled);
+026 | 
+027 |     const uint32_t elapsed_us = micros() - t0_us;
+028 |     const float elapsed_ms = static_cast<float>(elapsed_us) / 1000.0f;
+029 |     last_latency_ms_ = elapsed_ms;
+030 |     res.latency_ms = elapsed_ms;
+031 | 
+032 |     // Strict BR-A-02 latency-budget watchdog (20 ms)
+033 |     bool finite_ok = true;
+034 |     for (float a : model_angles) {
+035 |         if (!std::isfinite(a)) {
+036 |             finite_ok = false;
+037 |             break;
+038 |         }
+039 |     }
+040 | 
+041 |     if (!finite_ok || elapsed_ms > latency_budget_ms_) {
+042 |         res.angles_deg = baseline.predictAngles(norm_pose, false);
+043 |         res.used_fallback = true;
+044 |         res.budget_exceeded = elapsed_ms > latency_budget_ms_;
+045 |         ++fallback_count_;
+046 |         return res;
+047 |     }
+048 | 
+049 |     res.angles_deg = model_angles;
+050 |     res.used_fallback = false;
+051 |     res.budget_exceeded = false;
+052 |     return res;
+053 | }
+

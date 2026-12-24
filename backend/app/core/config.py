@@ -13,7 +13,11 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "DexMimic REST API"
-    app_version: str = "0.3.0"
+    app_version: str = "0.4.0"
+
+    cors_origins: str = (
+        "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173"
+    )
 
     database_url: str = "postgresql+asyncpg://dexmimic:dexmimic_dev_pass@127.0.0.1:5433/dexmimic"
     test_database_url: str = (
@@ -27,6 +31,7 @@ class Settings(BaseSettings):
     replay_error_tolerance_deg: float = 10.0
 
     model_artifacts_dir: str = "storage/models"
+    ota_firmware_dir: str = "storage/firmware"
     backups_dir: str = "storage/backups"
     certificates_dir: str = "storage/certs"
 
