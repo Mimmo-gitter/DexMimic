@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import math
+import os
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -59,6 +60,9 @@ DOF_CHANNEL_SEEDS = [
 
 
 async def seed_database() -> None:
+    if os.environ.get("DEXMIMIC_SKIP_SEED", "").strip().lower() in {"1", "true", "yes"}:
+        print("[seed_db] Skipped (DEXMIMIC_SKIP_SEED is enabled).")
+        return
     async with async_session_factory() as db:
         # 1. Roles
         role_map: dict[str, Role] = {}

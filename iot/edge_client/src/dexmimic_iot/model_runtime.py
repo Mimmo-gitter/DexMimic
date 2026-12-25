@@ -50,12 +50,14 @@ class EdgeModelRuntime:
         data_dir: Path | None = None,
         latency_budget_ms: float = 20.0,
         baseline: NumericalBaselineTranslator | None = None,
+        translator_mode: str = "auto",
     ) -> None:
         self.data_dir = data_dir
         self.models_dir = (data_dir / "models") if data_dir is not None else None
         if self.models_dir is not None:
             self.models_dir.mkdir(parents=True, exist_ok=True)
         self.latency_budget_ms = float(latency_budget_ms)
+        self.translator_mode = translator_mode
         self.baseline = baseline or NumericalBaselineTranslator()
 
         self._artifact: dict[str, Any] | None = None
@@ -94,6 +96,13 @@ class EdgeModelRuntime:
 
     def set_latency_budget_ms(self, budget_ms: float) -> None:
         self.latency_budget_ms = max(0.5, float(budget_ms))
+
+    def set_translator_mode(self, mode: str) -> None:
+        if mode not in ("auto", "baseline", "learned"):
+            raise ValueError(f"Unsupported translator_mode: {mode!r}")
+        self.translator_mode = mode
+        if mode != "learned":
+            self._prev_pose = None
 
     def inject_stall(self, stall_ms: float) -> None:
         self._injected_stall_ms = max(0.0, float(stall_ms))
@@ -241,11 +250,12 @@ class EdgeModelRuntime:
     def predict_frame(self, norm_pose: np.ndarray) -> InferenceResult:
         """Predict 6-DoF target angles with strict BR-A-02 latency watchdog and fallback."""
         pose = np.clip(np.asarray(norm_pose, dtype=np.float64).reshape(6), 0.0, 1.0)
-        if self._artifact is None:
+        if self.translator_mode == "baseline" or self._artifact is None:
             t0 = time.perf_counter()
             angles = self.baseline.predict_frame(pose)
             elapsed_ms = (time.perf_counter() - t0) * 1000.0
             self._latency_history_ms.append(elapsed_ms)
+            self._prev_pose = pose.copy()
             self._last_source = "baseline_default"
             return InferenceResult(
                 target_angles_deg=angles,
@@ -315,6 +325,7 @@ class EdgeModelRuntime:
             "schema_version": self._artifact.get("schema_version") if self._artifact else None,
             "sha256": self._sha256,
             "latency_budget_ms": self.latency_budget_ms,
+            "translator_mode": self.translator_mode,
             "active_source": self._last_source,
             "fallback_count": self._fallback_count,
             "latency_stats": self.get_latency_stats(),

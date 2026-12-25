@@ -30,6 +30,8 @@ from app.models.session import TelemetrySample
 from app.services.adapters import TrainingArtifactResult
 
 RIDGE_LAMBDA_GRID = (1e-4, 1e-3, 1e-2, 1e-1, 1.0, 10.0)
+RIDGE_QUAD_REG_MULT = 25.0
+RIDGE_HUBER_DELTA = 1.5
 MLP_LAMBDA_GRID = (1e-4, 1e-3, 1e-2)
 DEFAULT_LAMBDA = 1e-2
 
@@ -81,13 +83,40 @@ def _fit_ridge_poly2(
     x_train: np.ndarray,
     y_train: np.ndarray,
     reg_lambda: float,
+    *,
+    quad_mult: float = RIDGE_QUAD_REG_MULT,
+    huber_delta: float = RIDGE_HUBER_DELTA,
+    irls_iters: int = 6,
 ) -> dict[str, Any]:
     mean, std = _fit_standardizer(x_train)
     phi = _expand_poly2(_apply_standardizer(x_train, mean, std))
-    reg_diag = np.eye(phi.shape[1], dtype=np.float64)
-    reg_diag[0, 0] = 0.0  # Do not regularize intercept
-    gram = phi.T @ phi + reg_lambda * reg_diag
-    weights = np.linalg.solve(gram, phi.T @ y_train)
+    reg_vec = np.ones(phi.shape[1], dtype=np.float64)
+    reg_vec[0] = 0.0  # Do not regularize intercept
+    linear_end = 1 + x_train.shape[1]
+    reg_vec[linear_end:] = quad_mult  # Shrink quadratic/cross-terms stronger than linear terms
+    reg_mat = np.diag(reg_lambda * reg_vec)
+
+    # Initial closed-form L2 Ridge solution
+    weights = np.linalg.solve(phi.T @ phi + reg_mat, phi.T @ y_train)
+
+    # Huber-IRLS refinement aligns Ridge with L1/MAE (BR-I-02) using the same artifact schema
+    for _ in range(irls_iters):
+        res = y_train - phi @ weights
+        new_weights = np.empty_like(weights)
+        for col in range(y_train.shape[1]):
+            abs_err = np.abs(res[:, col])
+            sw = np.where(
+                abs_err <= huber_delta,
+                1.0,
+                huber_delta / np.maximum(abs_err, 1e-6),
+            )
+            phw = phi * sw[:, None]
+            new_weights[:, col] = np.linalg.solve(
+                phw.T @ phi + reg_mat,
+                phw.T @ y_train[:, col],
+            )
+        weights = new_weights
+
     return {
         "model_family": "ridge_poly2",
         "scaler_mean": mean,
@@ -224,7 +253,7 @@ def _select_best_lambda_cv(
                 params = _fit_mlp(x[train_mask], y[train_mask], cand_lambda, epochs=75)
                 preds = _predict_mlp(params, x[val_mask])
             else:
-                params = _fit_ridge_poly2(x[train_mask], y[train_mask], cand_lambda)
+                params = _fit_ridge_poly2(x[train_mask], y[train_mask], cand_lambda, irls_iters=3)
                 preds = _predict_ridge_poly2(params, x[val_mask])
             fold_maes.append(float(np.mean(np.abs(y[val_mask] - preds))))
 

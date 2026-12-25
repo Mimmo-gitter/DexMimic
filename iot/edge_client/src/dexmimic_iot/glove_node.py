@@ -36,8 +36,8 @@ class DofChannelSpec:
 
 DOF_CHANNEL_SPECS: tuple[DofChannelSpec, ...] = (
     DofChannelSpec(1, "thumb_opposition", "0x48", 0),
-    DofChannelSpec(2, "thumb_curl", "0x48", 1),
-    DofChannelSpec(3, "index_curl", "0x48", 2),
+    DofChannelSpec(2, "thumb_curl", "0x48", 2),
+    DofChannelSpec(3, "index_curl", "0x48", 1),
     DofChannelSpec(4, "middle_curl", "0x49", 0),
     DofChannelSpec(5, "ring_curl", "0x49", 1),
     DofChannelSpec(6, "pinky_curl", "0x49", 2),
@@ -407,4 +407,67 @@ class GloveNode:
             channels=channels,
             norm_vector=np.asarray(norm_list, dtype=np.float64),
             packet_bytes=packet.pack(),
+        )
+
+    def frame_from_packet(
+        self, pkt: GlovePacketV1, *, wireless_dropped: bool = False
+    ) -> GloveFrame:
+        """Convert a real BLE GlovePacketV1 into a calibrated, EMA-filtered GloveFrame."""
+        ts_ms = int(pkt.timestamp_us // 1000)
+        channels: list[GloveSample] = []
+        norm_list: list[float] = []
+
+        for idx, spec in enumerate(DOF_CHANNEL_SPECS):
+            cal = self.calibrations[spec.channel_id]
+            adc_raw = max(0, min(32767, int(pkt.adc_raw[idx])))
+            volts = adc_raw_to_volts(adc_raw, self.gain_fs_volts)
+            resistance, sensor_status = volts_to_flex_resistance_ohms(
+                volts,
+                vdd_volts=self.vdd_volts,
+                pullup_ohms=self.pullup_ohms,
+                open_fault_volts=self.open_fault_volts,
+                short_fault_volts=self.short_fault_volts,
+            )
+
+            if sensor_status != "ok":
+                u_norm = float(self._ema_state[idx]) if self._ema_initialized else 0.0
+                norm_val = u_norm
+            else:
+                u_norm = NumericalBaselineTranslator.normalize_adc(
+                    adc_raw, cal.flat_adc_raw, cal.bent_adc_raw
+                )
+                if not self._ema_initialized:
+                    self._ema_state[idx] = u_norm
+                else:
+                    self._ema_state[idx] = (
+                        self.ema_alpha * u_norm + (1.0 - self.ema_alpha) * self._ema_state[idx]
+                    )
+                norm_val = float(self._ema_state[idx])
+
+            channels.append(
+                GloveSample(
+                    channel_id=spec.channel_id,
+                    channel_code=spec.code,
+                    adc_i2c_address=spec.adc_i2c_address,
+                    adc_pin=spec.adc_pin,
+                    adc_raw=adc_raw,
+                    voltage_v=volts,
+                    resistance_ohm=resistance,
+                    sensor_status=sensor_status,
+                    raw_norm=round(u_norm, 4),
+                    calibrated_norm=round(norm_val, 4),
+                )
+            )
+            norm_list.append(round(norm_val, 4))
+
+        self._ema_initialized = True
+        self._seq = pkt.seq_num
+        return GloveFrame(
+            seq_num=pkt.seq_num,
+            timestamp_ms=ts_ms,
+            gesture_profile=self.gesture_profile,
+            wireless_dropped=wireless_dropped,
+            channels=channels,
+            norm_vector=np.asarray(norm_list, dtype=np.float64),
+            packet_bytes=pkt.pack(),
         )

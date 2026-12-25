@@ -12,6 +12,12 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 PowerMode = Literal["option_a_usbc", "option_b_lipo"]
+GloveSource = Literal["simulator", "ble"]
+TranslatorMode = Literal["auto", "baseline", "learned"]
+
+STARTUP_ENV_OVERRIDE_KEYS = frozenset(
+    {"glove_source", "translator_mode", "ema_alpha", "ble_device_name", "ble_address"}
+)
 
 IMMUTABLE_IDENTITY_FIELDS = frozenset({"device_code", "hand_device_code"})
 
@@ -33,6 +39,10 @@ class EdgeConfig(BaseModel):
     sampling_rate_hz: int = Field(default=50, ge=1, le=860)
     ema_alpha: float = Field(default=0.22, gt=0.0, le=1.0)
     power_mode: PowerMode = "option_a_usbc"
+    glove_source: GloveSource = "simulator"
+    translator_mode: TranslatorMode = "auto"
+    ble_device_name: str = Field(default="DexMimic-Glove-C3", min_length=1, max_length=64)
+    ble_address: str | None = Field(default=None, max_length=64)
     lipo_capacity_mah: int = Field(default=650, ge=100, le=5000)
     tx_interval_ms: int = Field(default=20, ge=5, le=1000)
     latency_budget_ms: float = Field(default=20.0, gt=0.0, le=500.0)
@@ -67,14 +77,17 @@ class ConfigManager:
     def _load_or_init(self) -> EdgeConfig:
         if self.config_path.is_file():
             raw = json.loads(self.config_path.read_text(encoding="utf-8"))
-            return EdgeConfig.model_validate(raw)
+            cfg = EdgeConfig.model_validate(raw)
+            if self._apply_env_overrides(cfg, only_keys=STARTUP_ENV_OVERRIDE_KEYS):
+                self._persist(cfg)
+            return cfg
         defaults = EdgeConfig()
         self._apply_env_overrides(defaults)
         self._persist(defaults)
         return defaults
 
     @staticmethod
-    def _apply_env_overrides(cfg: EdgeConfig) -> None:
+    def _apply_env_overrides(cfg: EdgeConfig, *, only_keys: frozenset[str] | None = None) -> bool:
         env_map: dict[str, tuple[str, type[Any]]] = {
             "EDGE_DEVICE_CODE": ("device_code", str),
             "EDGE_HAND_DEVICE_CODE": ("hand_device_code", str),
@@ -85,13 +98,25 @@ class ConfigManager:
             "EDGE_MQTT_PORT": ("mqtt_port", int),
             "EDGE_MQTT_PUBLISH_INTERVAL_MS": ("mqtt_publish_interval_ms", int),
             "EDGE_SAMPLING_RATE_HZ": ("sampling_rate_hz", int),
+            "EDGE_EMA_ALPHA": ("ema_alpha", float),
             "EDGE_POWER_MODE": ("power_mode", str),
+            "EDGE_GLOVE_SOURCE": ("glove_source", str),
+            "EDGE_TRANSLATOR_MODE": ("translator_mode", str),
+            "EDGE_BLE_DEVICE_NAME": ("ble_device_name", str),
+            "EDGE_BLE_ADDRESS": ("ble_address", str),
             "EDGE_LIPO_CAPACITY_MAH": ("lipo_capacity_mah", int),
         }
+        changed = False
         for env_key, (attr, caster) in env_map.items():
+            if only_keys is not None and attr not in only_keys:
+                continue
             val = os.environ.get(env_key)
             if val is not None and val.strip() != "":
-                setattr(cfg, attr, caster(val.strip()))
+                casted = caster(val.strip())
+                if getattr(cfg, attr) != casted:
+                    setattr(cfg, attr, casted)
+                    changed = True
+        return changed
 
     def _persist(self, cfg: EdgeConfig) -> None:
         tmp_path = self.config_path.with_suffix(".json.tmp")

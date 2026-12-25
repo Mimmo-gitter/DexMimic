@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import logging
 import threading
+import time
 from collections import deque
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -27,13 +28,16 @@ from dexmimic_iot.electrical import (
 from dexmimic_iot.glove_node import (
     DOF_CHANNEL_SPECS,
     GestureProfile,
+    GloveFrame,
     GloveNode,
+    GloveSample,
     estimate_battery_runtime,
 )
 from dexmimic_iot.hand_controller import HandController
 from dexmimic_iot.model_runtime import EdgeModelRuntime
 from dexmimic_iot.offline_buffer import OfflineBuffer
 from dexmimic_iot.ota_manager import OtaManager
+from dexmimic_iot.protocols.ble_client import BleGloveTransport
 from dexmimic_iot.protocols.http_sync import HttpSyncClient
 from dexmimic_iot.protocols.local_gateway import create_gateway_app
 from dexmimic_iot.protocols.mqtt_client import EdgeMqttClient
@@ -57,6 +61,7 @@ class EdgeRuntime:
             data_dir=self.config_manager.data_dir,
             latency_budget_ms=cfg.latency_budget_ms,
             baseline=self.baseline,
+            translator_mode=cfg.translator_mode,
         )
         self.hand = HandController()
         self.recorder = SessionRecorder()
@@ -79,6 +84,14 @@ class EdgeRuntime:
             on_command=self._handle_mqtt_command,
             on_config_set=self._handle_mqtt_config_set,
         )
+        self.ble_transport: BleGloveTransport | None = (
+            BleGloveTransport(
+                device_name=cfg.ble_device_name,
+                address=cfg.ble_address,
+            )
+            if cfg.glove_source == "ble"
+            else None
+        )
 
         self._recent_events: deque[dict[str, Any]] = deque(maxlen=50)
         self._pending_commands: deque[str] = deque()
@@ -88,6 +101,7 @@ class EdgeRuntime:
         self._running = False
         self._api_online = False
         self._last_sync_at: str | None = None
+        self._active_calibration: dict[str, Any] | None = None
 
         # Best-effort load cached SHA-256 verified model weights
         try:
@@ -107,6 +121,7 @@ class EdgeRuntime:
             "mqtt_publish_interval_ms",
             "sampling_rate_hz",
             "ema_alpha",
+            "translator_mode",
             "power_mode",
             "lipo_capacity_mah",
             "tx_interval_ms",
@@ -128,6 +143,7 @@ class EdgeRuntime:
         updated = self.config_manager.update(updates)
         self.glove.set_ema_alpha(updated.ema_alpha)
         self.model_runtime.set_latency_budget_ms(updated.latency_budget_ms)
+        self.model_runtime.set_translator_mode(updated.translator_mode)
         self.sync_client.configure(
             base_url=updated.api_base_url,
             email=updated.api_email,
@@ -143,11 +159,47 @@ class EdgeRuntime:
             )
         return updated
 
+    def _make_disconnected_ble_frame(self) -> GloveFrame:
+        import numpy as np
+
+        now_ms = int(datetime.now(UTC).timestamp() * 1000)
+        channels = [
+            GloveSample(
+                channel_id=spec.channel_id,
+                channel_code=spec.code,
+                adc_i2c_address=spec.adc_i2c_address,
+                adc_pin=spec.adc_pin,
+                adc_raw=0,
+                voltage_v=0.0,
+                resistance_ohm=None,
+                sensor_status="open_circuit",
+                raw_norm=0.0,
+                calibrated_norm=0.0,
+            )
+            for spec in DOF_CHANNEL_SPECS
+        ]
+        return GloveFrame(
+            seq_num=0,
+            timestamp_ms=now_ms,
+            gesture_profile="idle",
+            wireless_dropped=True,
+            channels=channels,
+            norm_vector=np.zeros(6, dtype=np.float64),
+            packet_bytes=b"",
+        )
+
     def step_once(self, dt_s: float = 0.02) -> dict[str, Any]:
         """Execute one deterministic 50 Hz capture -> infer -> safety -> record tick."""
         with self._lock:
             cfg = self.config_manager.config
-            glove_frame = self.glove.sample_frame(dt_s=dt_s)
+            if cfg.glove_source == "ble" and self.ble_transport is not None:
+                pkt, is_fresh = self.ble_transport.get_latest_packet(max_age_ms=150.0)
+                if pkt is not None:
+                    glove_frame = self.glove.frame_from_packet(pkt, wireless_dropped=not is_fresh)
+                else:
+                    glove_frame = self._make_disconnected_ble_frame()
+            else:
+                glove_frame = self.glove.sample_frame(dt_s=dt_s)
             inference = self.model_runtime.predict_frame(glove_frame.norm_vector)
             hand_step = self.hand.step(
                 inference.target_angles_deg,
@@ -240,12 +292,29 @@ class EdgeRuntime:
         with self._lock:
             return dict(self._latest_telemetry)
 
-    def capture_calibration_snapshot(
+    async def capture_calibration_snapshot(
         self, *, pose: str = "flat", sample_count: int = 10
     ) -> dict[str, Any]:
-        """Average N live (or pose-targeted) ADS1115 samples for calibration capture."""
+        """Average N live BLE or simulated ADS1115 samples for calibration capture."""
+        cfg = self.config_manager.config
         accum = [0.0] * 6
-        if pose == "flat":
+        collected = 0
+
+        if cfg.glove_source == "ble" and self.ble_transport is not None:
+            deadline = asyncio.get_running_loop().time() + max(1.5, sample_count * 0.05)
+            last_seq: int | None = None
+            while collected < sample_count and asyncio.get_running_loop().time() < deadline:
+                pkt, is_fresh = self.ble_transport.get_latest_packet(max_age_ms=250.0)
+                if pkt is not None and is_fresh and pkt.seq_num != last_seq:
+                    last_seq = pkt.seq_num
+                    for idx in range(6):
+                        accum[idx] += max(0, min(32767, int(pkt.adc_raw[idx])))
+                    collected += 1
+                await asyncio.sleep(0.02)
+            if collected == 0:
+                raise RuntimeError("BLE glove is not connected or no live packets available.")
+            effective_count = collected
+        elif pose == "flat":
             prev_profile = self.glove.gesture_profile
             self.glove.set_gesture_profile("idle")
             try:
@@ -255,18 +324,17 @@ class EdgeRuntime:
                         accum[idx] += ch.adc_raw
             finally:
                 self.glove.set_gesture_profile(prev_profile)
+            effective_count = sample_count
         else:
-            # Capture bent snapshot around current or power_grasp fully bent calibration values
+            # Simulator bent snapshot around active calibration bounds
             for idx, spec in enumerate(DOF_CHANNEL_SPECS):
                 cal = self.glove.calibrations[spec.channel_id]
                 accum[idx] = float(cal.bent_adc_raw) * sample_count
+            effective_count = sample_count
 
         channels_out: list[dict[str, Any]] = []
         for idx, spec in enumerate(DOF_CHANNEL_SPECS):
-            avg_adc = int(round(accum[idx] / sample_count))
-            if pose == "bent":
-                # Keep subtle realistic reading jitter within valid divider range
-                avg_adc = max(0, min(32767, avg_adc))
+            avg_adc = max(0, min(32767, int(round(accum[idx] / effective_count))))
             volts = adc_raw_to_volts(avg_adc)
             resistance, sensor_status = volts_to_flex_resistance_ohms(volts)
             channels_out.append(
@@ -281,13 +349,163 @@ class EdgeRuntime:
                     "sensor_status": sensor_status,
                 }
             )
-        # Ensure flat/bent voltages match cleanly if fault was injected
         _ = volts_to_adc_raw(2.0)
         return {
             "pose": pose,
-            "sample_count": sample_count,
+            "sample_count": effective_count,
             "captured_at": datetime.now(UTC).isoformat(),
-            "device_code": self.config_manager.config.device_code,
+            "device_code": cfg.device_code,
+            "channels": channels_out,
+        }
+
+    async def run_calibration_sweep(
+        self,
+        *,
+        duration_s: float = 5.0,
+        save_to_backend: bool = True,
+        profile_name: str | None = None,
+    ) -> dict[str, Any]:
+        """Capture per-channel [min, max] ADC during a live sweep and apply immediately."""
+        cfg = self.config_manager.config
+        duration = max(0.2, min(30.0, float(duration_s)))
+        min_adc: list[int | None] = [None] * 6
+        max_adc: list[int | None] = [None] * 6
+        samples_seen = 0
+
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + duration
+
+        if cfg.glove_source == "ble" and self.ble_transport is not None:
+            last_seq: int | None = None
+            while loop.time() < deadline:
+                pkt, is_fresh = self.ble_transport.get_latest_packet(max_age_ms=250.0)
+                if pkt is not None and is_fresh and pkt.seq_num != last_seq:
+                    last_seq = pkt.seq_num
+                    samples_seen += 1
+                    for idx in range(6):
+                        raw = max(0, min(32767, int(pkt.adc_raw[idx])))
+                        volts = adc_raw_to_volts(raw)
+                        _, st = volts_to_flex_resistance_ohms(volts)
+                        if st == "ok":
+                            if min_adc[idx] is None or raw < min_adc[idx]:
+                                min_adc[idx] = raw
+                            if max_adc[idx] is None or raw > max_adc[idx]:
+                                max_adc[idx] = raw
+                await asyncio.sleep(0.015)
+            if samples_seen == 0:
+                raise RuntimeError("BLE glove is not connected or no live packets available.")
+        else:
+            while loop.time() < deadline:
+                frame = self.glove.sample_frame(0.02)
+                samples_seen += 1
+                for idx, ch in enumerate(frame.channels):
+                    if ch.sensor_status == "ok":
+                        raw = ch.adc_raw
+                        if min_adc[idx] is None or raw < min_adc[idx]:
+                            min_adc[idx] = raw
+                        if max_adc[idx] is None or raw > max_adc[idx]:
+                            max_adc[idx] = raw
+                await asyncio.sleep(0.02)
+
+        cal_items: list[dict[str, int]] = []
+        channels_out: list[dict[str, Any]] = []
+        for idx, spec in enumerate(DOF_CHANNEL_SPECS):
+            existing = self.glove.calibrations[spec.channel_id]
+            lo = min_adc[idx]
+            hi = max_adc[idx]
+            if lo is not None and hi is not None and hi > lo + 80:
+                span = hi - lo
+                margin = int(round(span * 0.03))
+                flat_cal = max(0, min(32766, lo + margin))
+                bent_cal = max(flat_cal + 1, min(32767, hi - margin))
+                updated = True
+            else:
+                flat_cal = existing.flat_adc_raw
+                bent_cal = existing.bent_adc_raw
+                updated = False
+
+            cal_items.append(
+                {
+                    "channel_id": spec.channel_id,
+                    "flat_adc_raw": flat_cal,
+                    "bent_adc_raw": bent_cal,
+                }
+            )
+            flat_v = adc_raw_to_volts(flat_cal)
+            bent_v = adc_raw_to_volts(bent_cal)
+            channels_out.append(
+                {
+                    "channel_id": spec.channel_id,
+                    "channel_code": spec.code,
+                    "flat_adc_raw": flat_cal,
+                    "bent_adc_raw": bent_cal,
+                    "span_counts": bent_cal - flat_cal,
+                    "flat_voltage_v": flat_v,
+                    "bent_voltage_v": bent_v,
+                    "updated_from_sweep": updated,
+                    "min_angle_deg": 0.0,
+                    "max_angle_deg": 80.0,
+                    "smoothing_alpha": round(float(cfg.ema_alpha), 3),
+                }
+            )
+
+        self.glove.set_calibrations(cal_items)
+        self.glove._ema_initialized = False
+
+        if self.ble_transport is not None and self.ble_transport.connected:
+            with contextlib.suppress(Exception):
+                await self.ble_transport.write_calibration(
+                    {
+                        "flat": [c["flat_adc_raw"] for c in cal_items],
+                        "bent": [c["bent_adc_raw"] for c in cal_items],
+                        "alpha": round(float(cfg.ema_alpha), 3),
+                    }
+                )
+
+        backend_cal_id: str | None = None
+        backend_version: int | None = None
+        backend_error: str | None = None
+        if save_to_backend:
+            try:
+                created = await self.sync_client.create_calibration(
+                    profile_name=profile_name
+                    or f"Live Range Sweep ({datetime.now(UTC).strftime('%H:%M:%S')})",
+                    notes=f"Auto-captured {samples_seen} packets over {duration:.1f}s sweep.",
+                    channels=[
+                        {
+                            "channel_id": c["channel_id"],
+                            "flat_adc_raw": c["flat_adc_raw"],
+                            "bent_adc_raw": c["bent_adc_raw"],
+                            "min_angle_deg": c["min_angle_deg"],
+                            "max_angle_deg": c["max_angle_deg"],
+                            "smoothing_alpha": c["smoothing_alpha"],
+                        }
+                        for c in channels_out
+                    ],
+                )
+                backend_cal_id = str(created.get("id"))
+                backend_version = int(created.get("calibration_version", 0))
+            except Exception as exc:
+                backend_error = str(exc)
+
+        self._active_calibration = {
+            "id": backend_cal_id,
+            "profile_name": profile_name or "Live Range Sweep",
+            "calibration_version": backend_version,
+            "calibrated_at": datetime.now(UTC).isoformat(),
+            "source": "live_sweep",
+            "applied_at": datetime.now(UTC).isoformat(),
+            "channels": sorted(cal_items, key=lambda x: x["channel_id"]),
+        }
+
+        return {
+            "swept": True,
+            "duration_s": duration,
+            "samples_seen": samples_seen,
+            "device_code": cfg.device_code,
+            "backend_calibration_id": backend_cal_id,
+            "backend_calibration_version": backend_version,
+            "backend_error": backend_error,
             "channels": channels_out,
         }
 
@@ -343,19 +561,85 @@ class EdgeRuntime:
                 "offline_queue": self.offline_buffer.get_queue_counts(),
             }
 
-    async def sync_model_and_calibration(self) -> dict[str, Any]:
-        hw_ids = await self.sync_client.fetch_hardware_ids()
-        cal = await self.sync_client.fetch_latest_calibration()
-        cal_items = [
-            {
-                "channel_id": int(ch["channel_id"]),
-                "flat_adc_raw": int(ch["flat_adc_raw"]),
-                "bent_adc_raw": int(ch["bent_adc_raw"]),
-            }
-            for ch in cal.get("channels", [])
-        ]
-        if cal_items:
+    async def _apply_calibration_payload(
+        self, cal: dict[str, Any], *, source: str = "backend"
+    ) -> dict[str, Any]:
+        cal_items: list[dict[str, int]] = []
+        min_angles = self.baseline.min_angles.copy()
+        max_angles = self.baseline.max_angles.copy()
+        for ch in cal.get("channels", []):
+            cid = int(ch["channel_id"])
+            flat_raw = int(ch["flat_adc_raw"])
+            bent_raw = int(ch["bent_adc_raw"])
+            if 1 <= cid <= 6 and bent_raw > flat_raw:
+                cal_items.append(
+                    {
+                        "channel_id": cid,
+                        "flat_adc_raw": flat_raw,
+                        "bent_adc_raw": bent_raw,
+                    }
+                )
+                if ch.get("min_angle_deg") is not None and ch.get("max_angle_deg") is not None:
+                    lo = max(0.0, min(80.0, float(ch["min_angle_deg"])))
+                    hi = max(lo, min(80.0, float(ch["max_angle_deg"])))
+                    min_angles[cid - 1] = lo
+                    max_angles[cid - 1] = hi
+        if not cal_items:
+            raise ValueError(
+                "Calibration profile contains no valid monotonic channels (bent > flat)."
+            )
+
+        with self._lock:
             self.glove.set_calibrations(cal_items)
+            self.glove._ema_initialized = False
+            self.baseline.min_angles = min_angles
+            self.baseline.max_angles = max_angles
+
+        sorted_cal = sorted(cal_items, key=lambda x: x["channel_id"])
+        if self.ble_transport is not None and self.ble_transport.connected and len(sorted_cal) == 6:
+            with contextlib.suppress(Exception):
+                await self.ble_transport.write_calibration(
+                    {
+                        "flat": [c["flat_adc_raw"] for c in sorted_cal],
+                        "bent": [c["bent_adc_raw"] for c in sorted_cal],
+                        "alpha": round(float(self.config_manager.config.ema_alpha), 3),
+                    }
+                )
+
+        meta: dict[str, Any] = {
+            "id": str(cal["id"]) if cal.get("id") else None,
+            "profile_name": str(cal.get("profile_name") or "Unnamed"),
+            "calibration_version": (
+                int(cal["calibration_version"])
+                if cal.get("calibration_version") is not None
+                else None
+            ),
+            "calibrated_at": cal.get("calibrated_at"),
+            "source": source,
+            "applied_at": datetime.now(UTC).isoformat(),
+            "channels": sorted_cal,
+        }
+        self._active_calibration = meta
+        return meta
+
+    async def apply_calibration_profile(self, calibration_id: str) -> dict[str, Any]:
+        cal = await self.sync_client.fetch_calibration_by_id(calibration_id)
+        meta = await self._apply_calibration_payload(cal, source="backend_selected")
+        self._api_online = True
+        self._last_sync_at = datetime.now(UTC).isoformat()
+        self.step_once(0.02)
+        return {"applied": True, "active_calibration": meta}
+
+    async def sync_model_and_calibration(
+        self, *, calibration_id: str | None = None
+    ) -> dict[str, Any]:
+        hw_ids = await self.sync_client.fetch_hardware_ids()
+        cal = (
+            await self.sync_client.fetch_calibration_by_id(calibration_id)
+            if calibration_id
+            else await self.sync_client.fetch_latest_calibration()
+        )
+        cal_meta = await self._apply_calibration_payload(cal, source="backend_sync")
 
         manifest = await self.sync_client.fetch_active_model_manifest()
         model_id = str(manifest["id"])
@@ -385,6 +669,9 @@ class EdgeRuntime:
             "synced": True,
             "hardware": hw_ids,
             "calibration_version": cal.get("calibration_version"),
+            "calibration_id": cal_meta["id"],
+            "calibration_name": cal_meta["profile_name"],
+            "active_calibration": cal_meta,
             "active_model_tag": version_tag,
             "artifact_loaded": artifact_loaded,
             "artifact_sha256": sha256_hex,
@@ -531,9 +818,15 @@ class EdgeRuntime:
             "hand_firmware_version": cfg.hand_firmware_version,
             "boot_count": cfg.boot_count,
             "control_boundary": "BR-C-01_OFFLINE_ONLY",
+            "glove_source": cfg.glove_source,
+            "translator_mode": cfg.translator_mode,
+            "ble_transport": (
+                self.ble_transport.get_status() if self.ble_transport is not None else None
+            ),
             "api_online": self._api_online,
             "mqtt_connected": self.mqtt.connected,
             "last_sync_at": self._last_sync_at,
+            "active_calibration": self._active_calibration,
             "safety_state": self.hand.safety_state,
             "safety_limits": asdict(self.hand.safety.limits),
             "remote_cmd_rejections": self.hand.safety.remote_rejection_count,
@@ -552,11 +845,15 @@ class EdgeRuntime:
         }
 
     async def _run_loop(self) -> None:
+        last_mono = time.monotonic()
         while self._running:
             rate = max(1, self.config_manager.config.sampling_rate_hz)
-            dt_s = 1.0 / float(rate)
+            target_dt = 1.0 / float(rate)
+            now_mono = time.monotonic()
+            dt_s = max(0.005, min(0.1, now_mono - last_mono))
+            last_mono = now_mono
             self.step_once(dt_s=dt_s)
-            await asyncio.sleep(dt_s)
+            await asyncio.sleep(target_dt)
 
     async def _run_background_sync(self) -> None:
         while self._running:
@@ -577,13 +874,15 @@ class EdgeRuntime:
             if online:
                 if self.offline_buffer.get_queue_counts()["sessions"] > 0:
                     await self.flush_offline_queue()
-                if not self.model_runtime.has_learned_model:
+                if not self.model_runtime.has_learned_model or self._active_calibration is None:
                     with contextlib.suppress(Exception):
                         await self.sync_model_and_calibration()
             await asyncio.sleep(5.0)
 
     async def start(self) -> None:
         self._running = True
+        if self.ble_transport is not None:
+            await self.ble_transport.start()
         if self.enable_mqtt:
             self.mqtt.start()
         self._loop_task = asyncio.create_task(self._run_loop())
@@ -596,6 +895,8 @@ class EdgeRuntime:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
+        if self.ble_transport is not None:
+            await self.ble_transport.stop()
         if self.enable_mqtt:
             self.mqtt.stop()
         await self.sync_client.close()

@@ -279,12 +279,12 @@ class HandController:
                 events=events,
             )
 
-        # 4. Normal operation: slew-rate cap (120 deg/s) + first-order STS3215 tracking lag
+        # 4. Normal operation: gentle first-order tracking filter + BR-C-01 slew cap (120 deg/s)
         self.safety_state = "normal"
-        slew_target = self.safety.apply_slew_limit(self.actual_angles, clamped_target, dt_s)
-        tau_s = 0.06  # ~60 ms mechanical response constant
+        tau_s = 0.035  # ~35 ms responsive mechanical constant (no compounding slowdown)
         alpha = min(1.0, dt_s / (tau_s + dt_s))
-        self.actual_angles = self.actual_angles + alpha * (slew_target - self.actual_angles)
+        filtered_target = self.actual_angles + alpha * (clamped_target - self.actual_angles)
+        self.actual_angles = self.safety.apply_slew_limit(self.actual_angles, filtered_target, dt_s)
         self.actual_angles = np.clip(
             self.actual_angles, self.safety.limits.min_angle_deg, self.safety.limits.max_angle_deg
         )

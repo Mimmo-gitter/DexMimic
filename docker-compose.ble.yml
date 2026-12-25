@@ -1,0 +1,12 @@
+services:
+  api:
+    environment:
+      DEXMIMIC_SKIP_SEED: "1"
+  web:
+    environment:
+      EDGE_UPSTREAM: host.docker.internal:8090
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      api:
+        condition: service_healthy

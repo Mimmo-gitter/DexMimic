@@ -114,10 +114,42 @@ class HttpSyncClient:
         ).json()
         if not profiles:
             raise RuntimeError("No calibration profiles found for glove.")
-        # Pick highest calibration_version
-        latest = max(profiles, key=lambda p: int(p.get("calibration_version", 0)))
+        # Pick most recently calibrated profile (fall back to version on ties)
+        latest = max(
+            profiles,
+            key=lambda p: (
+                str(p.get("calibrated_at") or ""),
+                int(p.get("calibration_version", 0)),
+            ),
+        )
         self._calibration_id = str(latest["id"])
         return latest
+
+    async def fetch_calibration_by_id(self, calibration_id: str) -> dict[str, Any]:
+        """Fetch a specific calibration profile by UUID and cache its ID for session uploads."""
+        profile = (await self._request("GET", f"/api/v1/calibrations/{calibration_id}")).json()
+        self._calibration_id = str(profile["id"])
+        return profile
+
+    async def create_calibration(
+        self,
+        *,
+        profile_name: str,
+        channels: list[dict[str, Any]],
+        notes: str | None = None,
+    ) -> dict[str, Any]:
+        """Persist a new calibration profile on the backend and cache its ID."""
+        if self._glove_id is None:
+            await self.fetch_hardware_ids()
+        payload = {
+            "glove_id": self._glove_id,
+            "profile_name": profile_name,
+            "notes": notes,
+            "channels": channels,
+        }
+        created = (await self._request("POST", "/api/v1/calibrations", json=payload)).json()
+        self._calibration_id = str(created["id"])
+        return created
 
     async def fetch_active_model_manifest(self) -> dict[str, Any]:
         manifest = (await self._request("GET", "/api/v1/models/active")).json()

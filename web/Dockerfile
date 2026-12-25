@@ -12,7 +12,10 @@ RUN npm run build
 # Stage 2: Serve static SPA + reverse proxy API/Edge via Nginx
 FROM nginx:1.27-alpine
 
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+ENV EDGE_UPSTREAM=iot-edge:8090 \
+    NGINX_ENVSUBST_FILTER=EDGE_UPSTREAM
+
+COPY nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html
 
 EXPOSE 80

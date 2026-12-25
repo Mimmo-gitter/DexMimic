@@ -124,12 +124,25 @@ export function CalibrationsPage() {
         channels,
       });
       toast.push(`Saved calibration v${created.calibration_version}: ${created.profile_name}`, 'ok');
+      await edgeApi.applyCalibration(created.id).catch(() => edgeApi.syncModel().catch(() => null));
       setProfileName('');
       setNotes('');
       await loadData(selectedGloveId);
       setSelectedProfileId(created.id);
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleLoadOnEdge = async (profile: CalibrationRead) => {
+    setBusy(true);
+    try {
+      await edgeApi.applyCalibration(profile.id);
+      toast.push(`Loaded "${profile.profile_name}" (v${profile.calibration_version}) on live IoT Edge`, 'ok');
+    } catch (err) {
+      toast.push(err instanceof Error ? err.message : String(err), 'danger');
     } finally {
       setBusy(false);
     }
@@ -254,8 +267,19 @@ export function CalibrationsPage() {
 
         {activeProfile && (
           <div style={{ marginTop: 14 }}>
-            <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 6 }}>
-              {activeProfile.profile_name} (v{activeProfile.calibration_version}) — V_AIN / R_flex
+            <div className="row-between" style={{ marginBottom: 6 }}>
+              <div style={{ fontWeight: 700, fontSize: 13 }}>
+                {activeProfile.profile_name} (v{activeProfile.calibration_version}) — V_AIN / R_flex
+              </div>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => void handleLoadOnEdge(activeProfile)}
+                disabled={busy}
+              >
+                <Cpu size={13} />
+                {t.calibrations.loadOnEdge}
+              </button>
             </div>
             <div className="table-wrap">
               <table className="data-table">

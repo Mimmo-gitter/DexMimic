@@ -34,6 +34,7 @@ class ConfigPatchRequest(BaseModel):
     mqtt_publish_interval_ms: int | None = Field(default=None, ge=20, le=10000)
     sampling_rate_hz: int | None = Field(default=None, ge=1, le=860)
     ema_alpha: float | None = Field(default=None, gt=0.0, le=1.0)
+    translator_mode: Literal["auto", "baseline", "learned"] | None = None
     power_mode: Literal["option_a_usbc", "option_b_lipo"] | None = None
     lipo_capacity_mah: int | None = Field(default=None, ge=100, le=5000)
     tx_interval_ms: int | None = Field(default=None, ge=5, le=1000)
@@ -43,6 +44,16 @@ class ConfigPatchRequest(BaseModel):
 class CalibrationCaptureRequest(BaseModel):
     pose: Literal["flat", "bent"] = "flat"
     sample_count: int = Field(default=10, ge=1, le=100)
+
+
+class CalibrationSweepRequest(BaseModel):
+    duration_s: float = Field(default=5.0, ge=0.5, le=30.0)
+    save_to_backend: bool = True
+    profile_name: str | None = Field(default=None, min_length=2, max_length=160)
+
+
+class CalibrationApplyRequest(BaseModel):
+    calibration_id: str = Field(..., min_length=1, max_length=64)
 
 
 class SessionStartRequest(BaseModel):
@@ -113,7 +124,7 @@ def create_gateway_app(runtime: Any, lifespan: Any = None) -> FastAPI:
         try:
             while True:
                 await websocket.send_json(runtime.get_latest_telemetry())
-                await asyncio.sleep(0.1)
+                await asyncio.sleep(0.033)
         except WebSocketDisconnect:
             return
         except Exception:
@@ -138,9 +149,43 @@ def create_gateway_app(runtime: Any, lifespan: Any = None) -> FastAPI:
     async def capture_calibration(
         payload: CalibrationCaptureRequest = CalibrationCaptureRequest(),
     ) -> dict[str, Any]:
-        return runtime.capture_calibration_snapshot(
-            pose=payload.pose, sample_count=payload.sample_count
-        )
+        try:
+            return await runtime.capture_calibration_snapshot(
+                pose=payload.pose, sample_count=payload.sample_count
+            )
+        except RuntimeError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+            ) from exc
+
+    @app.post("/edge/calibration/sweep", tags=["Calibration"])
+    async def sweep_calibration(
+        payload: CalibrationSweepRequest = CalibrationSweepRequest(),
+    ) -> dict[str, Any]:
+        try:
+            return await runtime.run_calibration_sweep(
+                duration_s=payload.duration_s,
+                save_to_backend=payload.save_to_backend,
+                profile_name=payload.profile_name,
+            )
+        except RuntimeError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+            ) from exc
+
+    @app.post("/edge/calibration/apply", tags=["Calibration"])
+    async def apply_calibration(payload: CalibrationApplyRequest) -> dict[str, Any]:
+        try:
+            return await runtime.apply_calibration_profile(payload.calibration_id)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+            ) from exc
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=f"Failed to apply calibration profile: {exc}",
+            ) from exc
 
     @app.post("/edge/sessions/start", tags=["Sessions"])
     async def start_session(payload: SessionStartRequest) -> dict[str, Any]:

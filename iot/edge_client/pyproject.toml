@@ -4,6 +4,7 @@ version = "0.4.0"
 description = "DexMimic IoT Edge Runtime — 6-DoF HIL Glove/Hand Emulator, Offline ML Inference, Safety Layer, MQTT & Local Gateway"
 requires-python = ">=3.12"
 dependencies = [
+    "bleak>=0.22.3",
     "fastapi>=0.115.0",
     "httpx>=0.28.0",
     "numpy>=2.2.0",

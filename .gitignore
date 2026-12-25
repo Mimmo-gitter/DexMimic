@@ -191,5 +191,6 @@ backend/storage/
 node_modules/
 *.db
 iot/edge_client/data/
+iot/edge_client/data_ble/
 !web/src/lib/
 !web/src/lib/**

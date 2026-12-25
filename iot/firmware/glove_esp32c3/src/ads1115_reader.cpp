@@ -40,10 +40,14 @@ GloveFrame DualAds1115Reader::readFrame(
     const float alpha = clampFloat(ema_alpha, 0.05f, 1.0f);
     const float one_minus_alpha = 1.0f - alpha;
 
+    // Channel-to-(chip, pin) map (DoF 2 thumb_curl <-> DoF 3 index_curl swapped to match glove)
+    static constexpr uint8_t kChipMap[kDofCount] = {1U, 1U, 1U, 2U, 2U, 2U};
+    static constexpr uint8_t kPinMap[kDofCount] = {0U, 2U, 1U, 0U, 1U, 2U};
+
     for (std::size_t ch = 0; ch < kDofCount; ++ch) {
         int16_t signed_raw = 0;
-        const bool is_chip1 = (ch < 3U);
-        const uint8_t pin = static_cast<uint8_t>(is_chip1 ? ch : (ch - 3U));
+        const bool is_chip1 = (kChipMap[ch] == 1U);
+        const uint8_t pin = kPinMap[ch];
 
         if (is_chip1) {
             signed_raw = ads1_ok_ ? ads1_.readADC_SingleEnded(pin) : static_cast<int16_t>(32767);

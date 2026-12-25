@@ -25,9 +25,10 @@ struct GloveFrame {
 
 /**
  * Dual ADS1115 acquisition driver for Seeed XIAO ESP32C3:
- *   - U1 (0x48, ADDR=GND): A0=thumb_opposition, A1=thumb_curl, A2=index_curl (A3 GND ref)
+ *   - U1 (0x48, ADDR=GND): A0=thumb_opposition, A1=index_curl, A2=thumb_curl (A3 GND ref)
  *   - U2 (0x49, ADDR=VDD): A0=middle_curl,      A1=ring_curl,  A2=pinky_curl (A3 GND ref)
  * Configured for GAIN_ONE (+/-4.096 V) and RATE_ADS1115_860SPS.
+ * (DoF 2 thumb_curl and DoF 3 index_curl swapped to match assembled glove wiring.)
  */
 class DualAds1115Reader {
 public:

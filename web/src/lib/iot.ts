@@ -43,6 +43,20 @@ export const edgeApi = {
       method: 'POST',
       body: JSON.stringify({ pose, sample_count: sampleCount }),
     }),
+  sweepCalibration: (durationS = 5.0, saveToBackend = true, profileName?: string) =>
+    edgeRequest<Record<string, unknown>>('/edge/calibration/sweep', {
+      method: 'POST',
+      body: JSON.stringify({
+        duration_s: durationS,
+        save_to_backend: saveToBackend,
+        profile_name: profileName ?? null,
+      }),
+    }),
+  applyCalibration: (calibrationId: string) =>
+    edgeRequest<Record<string, unknown>>('/edge/calibration/apply', {
+      method: 'POST',
+      body: JSON.stringify({ calibration_id: calibrationId }),
+    }),
   startSession: (title: string) =>
     edgeRequest<Record<string, unknown>>('/edge/sessions/start', {
       method: 'POST',

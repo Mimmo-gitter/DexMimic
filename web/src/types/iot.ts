@@ -31,6 +31,8 @@ export interface EdgeConfig {
   mqtt_publish_interval_ms: number;
   sampling_rate_hz: number;
   ema_alpha: number;
+  glove_source?: 'simulator' | 'ble' | string;
+  translator_mode?: 'auto' | 'baseline' | 'learned' | string;
   power_mode: 'option_a_usbc' | 'option_b_lipo' | string;
   lipo_capacity_mah: number;
   tx_interval_ms: number;
@@ -72,7 +74,7 @@ export interface EdgeTelemetryFrame {
   wireless_dropped?: boolean;
   packet_size_bytes?: number;
   fault_mask?: number;
-  translator_source?: 'learned' | 'baseline_fallback' | string;
+  translator_source?: 'learned' | 'baseline_default' | 'baseline_fallback' | string;
   inference_latency_ms?: number;
   fallback_triggered?: boolean;
   safety_state?: SafetyState;
@@ -82,6 +84,20 @@ export interface EdgeTelemetryFrame {
   [key: string]: unknown;
 }
 
+export interface ActiveCalibrationInfo {
+  id?: string | null;
+  profile_name: string;
+  calibration_version?: number | null;
+  calibrated_at?: string | null;
+  source?: string;
+  applied_at?: string;
+  channels?: Array<{
+    channel_id: number;
+    flat_adc_raw: number;
+    bent_adc_raw: number;
+  }>;
+}
+
 export interface EdgeStatus {
   device_code?: string;
   hand_device_code?: string;
@@ -89,9 +105,21 @@ export interface EdgeStatus {
   hand_firmware_version?: string;
   boot_count?: number;
   control_boundary?: string;
+  glove_source?: 'simulator' | 'ble' | string;
+  translator_mode?: 'auto' | 'baseline' | 'learned' | string;
+  ble_transport?: {
+    device_name?: string;
+    connected?: boolean;
+    connected_address?: string | null;
+    packets_received?: number;
+    crc_errors?: number;
+    last_packet_age_ms?: number | null;
+    last_error?: string | null;
+  } | null;
   api_online?: boolean;
   mqtt_connected?: boolean;
   last_sync_at?: string | null;
+  active_calibration?: ActiveCalibrationInfo | null;
   safety_state?: SafetyState;
   remote_cmd_rejections?: number;
   model_runtime?: {
@@ -102,7 +130,8 @@ export interface EdgeStatus {
     schema_version?: string | null;
     sha256?: string | null;
     latency_budget_ms?: number;
-    active_source?: 'learned' | 'baseline_fallback' | string;
+    active_source?: 'learned' | 'baseline_default' | 'baseline_fallback' | string;
+    translator_mode?: 'auto' | 'baseline' | 'learned' | string;
     fallback_count?: number;
     latency_stats?: {
       count?: number;

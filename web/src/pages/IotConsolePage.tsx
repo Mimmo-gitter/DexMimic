@@ -10,6 +10,7 @@ import {
   RefreshCw,
   RotateCcw,
   ShieldAlert,
+  SlidersHorizontal,
   Square,
   Wifi,
   WifiOff,
@@ -17,9 +18,12 @@ import {
 } from 'lucide-react';
 import { useI18n } from '../i18n/I18nContext';
 import { useToast } from '../components/Toast';
+import { api } from '../lib/api';
 import { edgeApi, extractChannels } from '../lib/iot';
-import { convertResistanceOhm, formatNumber } from '../lib/format';
+import { convertResistanceOhm, formatDateTime, formatNumber } from '../lib/format';
 import { safetyStateTone, sensorStatusTone, StatusBadge } from '../components/StatusBadge';
+import { RoboticHand3D } from '../components/RoboticHand3D';
+import type { CalibrationRead } from '../types/api';
 import type { EdgeConfig, EdgeScenario, EdgeStatus, EdgeTelemetryFrame } from '../types/iot';
 
 const SCENARIOS: Array<{ id: EdgeScenario; tone: 'ok' | 'warn' | 'danger' | 'neutral' }> = [
@@ -37,12 +41,14 @@ const SCENARIOS: Array<{ id: EdgeScenario; tone: 'ok' | 'warn' | 'danger' | 'neu
 ];
 
 export function IotConsolePage() {
-  const { locale, t } = useI18n();
+  const { locale, timezone, t } = useI18n();
   const toast = useToast();
 
   const [status, setStatus] = useState<EdgeStatus | null>(null);
   const [frame, setFrame] = useState<EdgeTelemetryFrame | null>(null);
   const [config, setConfig] = useState<EdgeConfig | null>(null);
+  const [calProfiles, setCalProfiles] = useState<CalibrationRead[]>([]);
+  const [selectedCalId, setSelectedCalId] = useState<string>('');
   const [wsState, setWsState] = useState<'connected' | 'reconnecting' | 'polling'>('polling');
   const [offline, setOffline] = useState(false);
 
@@ -50,6 +56,7 @@ export function IotConsolePage() {
   const [markFailed, setMarkFailed] = useState(false);
   const [lastOutput, setLastOutput] = useState<string>('');
   const [busy, setBusy] = useState(false);
+  const [sweeping, setSweeping] = useState(false);
 
   const wsRef = useRef<WebSocket | null>(null);
   const retryRef = useRef<number | null>(null);
@@ -77,12 +84,33 @@ export function IotConsolePage() {
     }
   }, []);
 
+  const loadCalibrations = useCallback(async () => {
+    try {
+      const list = await api.listCalibrations();
+      setCalProfiles(list);
+      setSelectedCalId((prev) => {
+        if (prev && list.some((p) => p.id === prev)) return prev;
+        return list[0]?.id ?? '';
+      });
+    } catch {
+      // non-fatal when backend is offline or unauthenticated
+    }
+  }, []);
+
   useEffect(() => {
     void pollSnapshot();
     void loadConfig();
+    void loadCalibrations();
     const pollId = window.setInterval(() => void pollSnapshot(), 2500);
     return () => window.clearInterval(pollId);
-  }, [pollSnapshot, loadConfig]);
+  }, [pollSnapshot, loadConfig, loadCalibrations]);
+
+  useEffect(() => {
+    const activeId = status?.active_calibration?.id;
+    if (activeId && !selectedCalId) {
+      setSelectedCalId(activeId);
+    }
+  }, [status?.active_calibration?.id, selectedCalId]);
 
   // WebSocket with graceful reconnect
   useEffect(() => {
@@ -161,6 +189,7 @@ export function IotConsolePage() {
           mqtt_port: Number(config.mqtt_port),
           sampling_rate_hz: Number(config.sampling_rate_hz),
           ema_alpha: Number(config.ema_alpha),
+          translator_mode: config.translator_mode || 'auto',
           power_mode: config.power_mode,
           lipo_capacity_mah: Number(config.lipo_capacity_mah),
           latency_budget_ms: Number(config.latency_budget_ms),
@@ -193,6 +222,13 @@ export function IotConsolePage() {
           <p className="page-subtitle">{t.iot.subtitle}</p>
         </div>
         <div className="page-actions">
+          {status?.glove_source === 'ble' && (
+            <StatusBadge tone={status.ble_transport?.connected ? 'ok' : 'warn'}>
+              {status.ble_transport?.connected
+                ? `BLE: ${status.ble_transport.connected_address || status.ble_transport.device_name || 'Connected'}`
+                : 'BLE: Connecting...'}
+            </StatusBadge>
+          )}
           <StatusBadge tone={wsState === 'connected' ? 'ok' : wsState === 'reconnecting' ? 'warn' : 'neutral'}>
             {wsState === 'connected' ? <Wifi size={12} /> : <WifiOff size={12} />}
             {wsState === 'connected' ? t.iot.wsConnected : wsState === 'reconnecting' ? t.iot.wsReconnecting : t.iot.pollingMode}
@@ -220,14 +256,18 @@ export function IotConsolePage() {
           </div>
           <div className="kpi-hint">BR-A-01 / BR-C-01</div>
         </div>
-        <div className={`kpi-card ${translatorSource === 'baseline_fallback' ? 'warn' : 'ok'}`}>
+        <div className={`kpi-card ${translatorSource === 'baseline_fallback' ? 'warn' : translatorSource === 'baseline_default' ? 'info' : 'ok'}`}>
           <div className="kpi-label">{t.iot.translatorSource}</div>
           <div style={{ marginTop: 4 }}>
-            <StatusBadge tone={translatorSource === 'baseline_fallback' ? 'warn' : 'ok'}>
-              {translatorSource === 'baseline_fallback' ? t.iot.baselineFallback : t.iot.learned}
+            <StatusBadge tone={translatorSource === 'baseline_fallback' ? 'warn' : translatorSource === 'baseline_default' ? 'info' : 'ok'}>
+              {translatorSource === 'baseline_fallback'
+                ? t.iot.baselineFallback
+                : translatorSource === 'baseline_default'
+                ? 'Baseline (MF-3)'
+                : t.iot.learned}
             </StatusBadge>
           </div>
-          <div className="kpi-hint">{activeModelTag}</div>
+          <div className="kpi-hint">{translatorSource === 'baseline_default' ? '1:1 independent' : activeModelTag}</div>
         </div>
         <div className={`kpi-card ${latencyMs > 20 ? 'danger' : 'info'}`}>
           <div className="kpi-label">{t.iot.inferenceLatency}</div>
@@ -256,6 +296,67 @@ export function IotConsolePage() {
           <div className="kpi-hint">{t.iot.bootCount}: {status?.boot_count ?? config?.boot_count ?? 0}</div>
         </div>
       </div>
+
+      {/* Calibration Profile Switcher */}
+      <section className="card" style={{ padding: '10px 14px' }}>
+        <div className="row-between" style={{ flexWrap: 'wrap', gap: 10 }}>
+          <div className="row" style={{ gap: 8 }}>
+            <SlidersHorizontal size={15} color="#0f4c81" />
+            <span style={{ fontSize: 13, fontWeight: 700 }}>{t.iot.activeCalibration}:</span>
+            <StatusBadge tone={status?.active_calibration ? 'ok' : 'warn'}>
+              {status?.active_calibration
+                ? `${status.active_calibration.profile_name}${
+                    status.active_calibration.calibration_version
+                      ? ` (v${status.active_calibration.calibration_version})`
+                      : ''
+                  }`
+                : t.iot.calibrationDefault}
+            </StatusBadge>
+          </div>
+          <div className="row" style={{ gap: 8 }}>
+            <select
+              className="select"
+              style={{ minWidth: 260, maxWidth: 380 }}
+              value={selectedCalId}
+              onChange={(e) => setSelectedCalId(e.target.value)}
+              aria-label={t.iot.activeCalibration}
+            >
+              {calProfiles.map((p) => (
+                <option key={p.id} value={p.id}>
+                  v{p.calibration_version} · {p.profile_name} ({formatDateTime(p.calibrated_at, locale, timezone)})
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={busy || !selectedCalId}
+              onClick={() =>
+                void runAction(t.iot.applyCalibration, () => edgeApi.applyCalibration(selectedCalId))
+              }
+            >
+              {t.iot.applyCalibration}
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* Interactive 3D Robotic Hand */}
+      <RoboticHand3D
+        channels={channels}
+        safetyState={safetyState}
+        translatorSource={translatorSource}
+        calibrating={sweeping}
+        onQuickCalibrate={() => {
+          setSweeping(true);
+          toast.push('Open hand flat, make a tight fist, and sweep thumb across palm for 5s...', 'warn');
+          void runAction('Calibrate Range (5s)', () =>
+            edgeApi.sweepCalibration(5.0, true, 'Live 5s Range Sweep')
+          )
+            .then(() => loadCalibrations())
+            .finally(() => setSweeping(false));
+        }}
+      />
 
       {/* Live 6-DoF Bars */}
       <section className="card">
@@ -447,6 +548,18 @@ export function IotConsolePage() {
                 <div className="field">
                   <label>{t.iot.mqttHost}</label>
                   <input className="input" value={config.mqtt_host} onChange={(e) => setConfig({ ...config, mqtt_host: e.target.value })} />
+                </div>
+                <div className="field">
+                  <label>Translator Mode</label>
+                  <select
+                    className="select"
+                    value={config.translator_mode || 'auto'}
+                    onChange={(e) => setConfig({ ...config, translator_mode: e.target.value })}
+                  >
+                    <option value="baseline">baseline (MF-3 1:1)</option>
+                    <option value="auto">auto (learned + fallback)</option>
+                    <option value="learned">learned</option>
+                  </select>
                 </div>
                 <div className="field">
                   <label>{t.iot.powerMode}</label>

@@ -91,6 +91,7 @@ export interface Dictionary {
     captureBent: string;
     captureHint: string;
     saveProfile: string;
+    loadOnEdge: string;
     compareTitle: string;
     baseProfile: string;
     targetProfile: string;
@@ -209,6 +210,9 @@ export interface Dictionary {
     estRuntime: string;
     offlineQueue: string;
     bootCount: string;
+    activeCalibration: string;
+    applyCalibration: string;
+    calibrationDefault: string;
     telemetryTitle: string;
     controlsTitle: string;
     scenariosTitle: string;
